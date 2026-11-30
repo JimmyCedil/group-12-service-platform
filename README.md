@@ -17,8 +17,8 @@ an owner/employee login screen and a small role-aware workspace, served from
 - Jobs are now stored in PostgreSQL so permissions use real assignment records.
 - Owners can create and reschedule jobs; assigned employees see the saved
   schedule in their job list and details.
-- Customer management UI remains separate from login; the workspace includes
-  a read-only directory.
+- Owners can add customers and view the customer directory from the workspace;
+  customer access remains owner-only.
 - Photo uploads, registration, password reset, and invoice UI are not implemented.
 
 ## Tools
@@ -192,7 +192,7 @@ opening cross-origin credential access.
 | POST   | `/customers`            | Owner only; creates a customer                                                                        |
 | GET    | `/jobs`                 | Owners: all jobs. Employees: assigned jobs only                                                       |
 | GET    | `/jobs/:id`             | Same access rules; inaccessible jobs return 404                                                       |
-| POST   | `/jobs`                 | Owner only; creates a persistent requested job                                                        |
+| POST   | `/jobs`                 | Owner only; creates a persistent scheduled job                                                         |
 | PATCH  | `/jobs/:id`             | Owner: `{ "scheduled_at": "<ISO timestamp>" }` to reschedule. Status updates: employees may start or complete assigned jobs; owners may also set `requested` or `scheduled`. |
 | GET    | `/technicians`          | Owner only; technician IDs for assignments                                                            |
 | GET    | `/jobs/:id/assignments` | Owner only; current assignments                                                                       |
@@ -206,8 +206,8 @@ Customer creation requires non-empty string fields: `first_name`, `last_name`,
 `email`, `phone`, `street`, `city`, `state`, `zip_code`; email must be valid.
 Job creation requires positive integer `customer_id`, `service_id`, plus
 non-empty `title` and `description`. The customer and active service must exist.
-Optional address fields are strings: `service_street`, `service_city`,
-`service_state`, `service_zip_code`. Omitted addresses are saved as empty strings.
+Job creation also requires a complete service address:
+`service_street`, `service_city`, `service_state`, and `service_zip_code`.
 Legacy mixed-case request names such as `customer_ID` remain accepted, but
 responses now use the database's **snake_case** field names and lowercase job
 statuses. Phone numbers and ZIP codes are strings to preserve formatting.

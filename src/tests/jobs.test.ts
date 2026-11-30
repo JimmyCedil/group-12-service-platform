@@ -1,6 +1,6 @@
 import request from "supertest";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { fixture, jobFixture, testPassword } from "./fixture.js";
+import { customerData, fixture, jobFixture, testPassword } from "./fixture.js";
 describe("authorized jobs", () => {
   let f: Awaited<ReturnType<typeof fixture>>;
   let jobs: Awaited<ReturnType<typeof jobFixture>>;
@@ -37,6 +37,73 @@ describe("authorized jobs", () => {
     expect(mine.body.map((j: { job_id: number }) => j.job_id)).toEqual([
       jobs.assigned.job_id,
     ]);
+  });
+  it("supports an owner-to-employee workflow and reflects progress in the owner job list", async () => {
+    expect((await f.owner.get("/auth/me").expect(200)).body.user.role).toBe(
+      "owner",
+    );
+    expect((await f.employee.get("/auth/me").expect(200)).body.user.role).toBe(
+      "technician",
+    );
+
+    const customer = await f.owner
+      .post("/customers")
+      .send(customerData)
+      .expect(201);
+    const created = await f.owner
+      .post("/jobs")
+      .send({ ...jobs.data, customer_id: customer.body.customer_id })
+      .expect(201);
+    expect(created.body).toMatchObject({
+      customer_id: customer.body.customer_id,
+      status: "scheduled",
+    });
+
+    await f.employee.get(`/jobs/${created.body.job_id}`).expect(404);
+    await f.owner
+      .put(`/jobs/${created.body.job_id}/assignments`)
+      .send({ technician_ids: [f.technician.technician_id] })
+      .expect(204);
+    expect(
+      (await f.owner
+        .get(`/jobs/${created.body.job_id}/assignments`)
+        .expect(200)).body,
+    ).toEqual([
+      expect.objectContaining({
+        job_id: created.body.job_id,
+        technician_id: f.technician.technician_id,
+      }),
+    ]);
+
+    await f.employee.get(`/jobs/${created.body.job_id}`).expect(200);
+    await f.employee
+      .patch(`/jobs/${created.body.job_id}`)
+      .send({ status: "in_progress" })
+      .expect(200);
+    const completed = await f.employee
+      .patch(`/jobs/${created.body.job_id}`)
+      .send({ status: "completed" })
+      .expect(200);
+    expect(completed.body.completed_at).toBeTruthy();
+
+    const ownerJobs = await f.owner.get("/jobs").expect(200);
+    expect(ownerJobs.body).toContainEqual(
+      expect.objectContaining({
+        job_id: created.body.job_id,
+        status: "completed",
+      }),
+    );
+    expect(
+      (await f.owner.get("/customers").expect(200)).body,
+    ).toContainEqual(
+      expect.objectContaining({
+        customer_id: customer.body.customer_id,
+        ...customerData,
+      }),
+    );
+    await f.employee.get("/customers").expect(403);
+    await f.employee.get("/technicians").expect(403);
+    await f.employee.get("/services").expect(403);
   });
   it("blocks guessed IDs for reads and updates", async () => {
     await f.employee.get(`/jobs/${jobs.other.job_id}`).expect(404);
