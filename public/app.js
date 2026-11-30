@@ -200,14 +200,16 @@
             ? [{ value: "in_progress", label: "Start" }]
             : record.status === "in_progress"
               ? [{ value: "completed", label: "Complete" }]
-              : [];
+              : isOwner && record.status === "completed"
+                ? [{ value: "in_progress", label: "Reopen" }]
+                : [];
         nextActions.forEach(({ value, label }) => {
           const button = node("button", label, "secondary");
           button.type = "button";
           button.setAttribute("aria-label", label + " " + record.title);
           button.addEventListener("click", async () => {
             if (
-              value === "completed" && !confirm("Are you sure you want to mark this job as completed?")
+              value === "completed" && !window.confirm("Are you sure you want to mark this job as completed?")
             ){
               return;
             }
@@ -379,12 +381,14 @@
         ? [{ value: "in_progress", label: "Start job" }]
         : job.status === "in_progress"
           ? [{ value: "completed", label: "Mark complete" }]
-          : [];
+          : isOwner && job.status === "completed"
+            ? [{ value: "in_progress", label: "Reopen" }]
+            : [];
     nextActions.forEach(({ value, label }) => {
       const btn = node("button", label, "secondary");
       btn.type = "button";
       btn.addEventListener("click", async () => {
-        if (value === "completed" && !confirm("Are you sure you want to mark this job as completed?")) {
+        if (value === "completed" && !window.confirm("Are you sure you want to mark this job as completed?")) {
           return;
         }
         btn.disabled = true;
