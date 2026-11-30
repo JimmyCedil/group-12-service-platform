@@ -206,6 +206,11 @@
           button.type = "button";
           button.setAttribute("aria-label", label + " " + record.title);
           button.addEventListener("click", async () => {
+            if (
+              value === "completed" && !confirm("Are you sure you want to mark this job as completed?")
+            ){
+              return;
+            }
             button.disabled = true;
             try {
               await api("/jobs/" + record.job_id, {
@@ -379,6 +384,9 @@
       const btn = node("button", label, "secondary");
       btn.type = "button";
       btn.addEventListener("click", async () => {
+        if (value === "completed" && !confirm("Are you sure you want to mark this job as completed?")) {
+          return;
+        }
         btn.disabled = true;
         try {
           const updatedJob = await api("/jobs/" + job.job_id, {
