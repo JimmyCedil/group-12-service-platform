@@ -366,4 +366,34 @@ describe("authorized jobs", () => {
     expect(inProgress.body.every((j: { status: string }) => j.status === "in_progress")).toBe(true);
     expect(inProgress.body).toHaveLength(0);
   });
+    it("allows owners to reopen completed jobs but prevents employees", async () => {
+    await f.employee
+      .patch(`/jobs/${jobs.assigned.job_id}`)
+      .send({ status: "in_progress" })
+      .expect(200);
+
+    await f.employee
+      .patch(`/jobs/${jobs.assigned.job_id}`)
+      .send({ status: "completed" })
+      .expect(200);
+
+    await f.employee
+      .patch(`/jobs/${jobs.assigned.job_id}`)
+      .send({ status: "in_progress" })
+      .expect(403);
+
+    const reopened = await f.owner
+      .patch(`/jobs/${jobs.assigned.job_id}`)
+      .send({ status: "in_progress" })
+      .expect(200);
+
+    expect(reopened.body.status).toBe("in_progress");
+    expect(reopened.body.completed_at).toBeNull();
+
+    const employeeJob = await f.employee
+      .get(`/jobs/${jobs.assigned.job_id}`)
+      .expect(200);
+
+    expect(employeeJob.body.status).toBe("in_progress");
+  });
 });

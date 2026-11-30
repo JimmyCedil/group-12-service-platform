@@ -199,10 +199,29 @@ export function createAuthorizedJobsRouter(db: Kysely<Database>): Router {
     if (
       res.locals.user.role === "technician" &&
       !["in_progress", "completed"].includes(body.status)
-    )
+    ) {
       return res
         .status(403)
         .json({ error: "Employees may only start or complete assigned jobs" });
+    }
+
+    const existingJob = await visibleJobs(res.locals.user)
+      .where("job.job_id", "=", Number(req.params.id))
+      .executeTakeFirst();
+
+    if (!existingJob) {
+      return res.status(404).json({ error: "Job not found" });
+    }
+
+    if (
+      res.locals.user.role === "technician" &&
+      existingJob.status === "completed" &&
+      body.status === "in_progress"
+    ) {
+      return res.status(403).json({
+        error: "Only owners may reopen completed jobs",
+      });
+    }
     const job = await db
       .updateTable("job")
       .set({
