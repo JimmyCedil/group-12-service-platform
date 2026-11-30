@@ -525,6 +525,7 @@
               .filter(tech => ids.has(tech.technician_id))
               .map(tech => tech.first_name + " " + tech.last_name + (tech.is_active ? "" : " (inactive)"));
             assignedEmployees.textContent = names.join(", ") || "Unassigned";
+            return names;
           };
           updateAssignedEmployees(assignedIds);
           assignStatus.remove();
@@ -577,7 +578,17 @@
                 method: "PUT",
                 body: JSON.stringify({ technician_ids: selectedIds }),
               });
-              updateAssignedEmployees(new Set(selectedIds));
+
+              const names = updateAssignedEmployees(new Set(selectedIds));
+              const dashboardJob = loadedJobs.find(
+                (record) => record.job_id === job.job_id,
+              );
+
+              if (dashboardJob && currentUser?.role === "owner" && currentPage === "jobs") {
+                dashboardJob.assigned_names = names;
+                renderRecordsTable(loadedJobs, "jobs", true);
+              }
+
               inactiveNotice.remove();
               feedback.textContent = "Assignments saved.";
             } catch (err) {
