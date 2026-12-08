@@ -21,7 +21,7 @@ export function createApp(db: Kysely<Database>): Express {
       "X-Frame-Options": "DENY",
       "Referrer-Policy": "same-origin",
       "Content-Security-Policy":
-        "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
+        "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; frame-src https://maps.google.com https://www.google.com; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
     });
     next();
   });
@@ -32,7 +32,7 @@ export function createApp(db: Kysely<Database>): Express {
   app.use(sameOrigin);
   app.use("/auth", createAuthRouter(db));
   const signedIn = authentication(db);
-  app.use(["/customers", "/jobs", "/technicians", "/services"], (_req, res, next) => {
+  app.use(["/customers", "/jobs", "/technicians", "/services", "/address-suggest", "/address-verify"], (_req, res, next) => {
     res.set("Cache-Control", "no-store");
     next();
   });
@@ -98,6 +98,242 @@ export function createApp(db: Kysely<Database>): Express {
   app.get("/technicians", signedIn, ownerOnly, async (_req, res) =>
     res.json(await db.selectFrom("technician").selectAll().execute()),
   );
+  type NominatimRow = {
+    lat?: string;
+    lon?: string;
+    display_name?: string;
+    address?: Record<string, string | undefined>;
+  };
+
+  async function searchNominatim(query: string, limit: number): Promise<NominatimRow[]> {
+    try {
+      const url = new URL("https://nominatim.openstreetmap.org/search");
+      url.searchParams.set("format", "jsonv2");
+      url.searchParams.set("addressdetails", "1");
+      url.searchParams.set("countrycodes", "us");
+      url.searchParams.set("limit", String(limit));
+      url.searchParams.set("q", query);
+      const upstream = await fetch(url, {
+        headers: {
+          "User-Agent": "CrewLinkServicePlatform/1.0",
+          Accept: "application/json",
+        },
+        signal: AbortSignal.timeout(2500),
+      });
+      if (!upstream.ok) return [];
+      const rows = (await upstream.json()) as NominatimRow[];
+      return Array.isArray(rows) ? rows : [];
+    } catch {
+      return [];
+    }
+  }
+
+  async function searchPhoton(query: string, limit: number): Promise<NominatimRow[]> {
+    try {
+      const url = new URL("https://photon.komoot.io/api/");
+      url.searchParams.set("q", query);
+      url.searchParams.set("limit", String(limit));
+      const upstream = await fetch(url, {
+        headers: { Accept: "application/json" },
+        signal: AbortSignal.timeout(2500),
+      });
+      if (!upstream.ok) return [];
+      const data = (await upstream.json()) as {
+        features?: Array<{
+          geometry?: { coordinates?: [number, number] };
+          properties?: Record<string, string | undefined>;
+        }>;
+      };
+      if (!Array.isArray(data.features)) return [];
+      return data.features
+        .filter((f) => (f.properties?.countrycode ?? "").toUpperCase() === "US")
+        .map((f) => {
+          const props = f.properties ?? {};
+          const coords = f.geometry?.coordinates;
+          return {
+            lon: coords ? String(coords[0]) : undefined,
+            lat: coords ? String(coords[1]) : undefined,
+            display_name: [props.name, props.housenumber, props.street, props.city, props.state, props.postcode]
+              .filter(Boolean)
+              .join(", "),
+            address: {
+              house_number: props.housenumber,
+              road: props.street || props.name,
+              city: props.city || props.town || props.village,
+              state: props.state,
+              postcode: props.postcode,
+            },
+          };
+        });
+    } catch {
+      return [];
+    }
+  }
+
+  async function searchGeocode(query: string, limit: number): Promise<NominatimRow[]> {
+    const primary = await searchNominatim(query, limit);
+    if (primary.length) return primary;
+    return searchPhoton(query, limit);
+  }
+
+  const STREET_NOISE = new Set([
+    "st", "street", "ave", "avenue", "rd", "road", "dr", "drive",
+    "blvd", "boulevard", "ln", "lane", "ct", "court", "pl", "place",
+    "way", "pkwy", "parkway", "cir", "circle", "ter", "terrace",
+    "apt", "suite", "ste", "unit",
+  ]);
+
+  const US_STATE_BY_NAME: Record<string, string> = {
+    alabama: "AL", alaska: "AK", arizona: "AZ", arkansas: "AR", california: "CA",
+    colorado: "CO", connecticut: "CT", delaware: "DE", "district of columbia": "DC",
+    florida: "FL", georgia: "GA", hawaii: "HI", idaho: "ID", illinois: "IL",
+    indiana: "IN", iowa: "IA", kansas: "KS", kentucky: "KY", louisiana: "LA",
+    maine: "ME", maryland: "MD", massachusetts: "MA", michigan: "MI", minnesota: "MN",
+    mississippi: "MS", missouri: "MO", montana: "MT", nebraska: "NE", nevada: "NV",
+    "new hampshire": "NH", "new jersey": "NJ", "new mexico": "NM", "new york": "NY",
+    "north carolina": "NC", "north dakota": "ND", ohio: "OH", oklahoma: "OK",
+    oregon: "OR", pennsylvania: "PA", "rhode island": "RI", "south carolina": "SC",
+    "south dakota": "SD", tennessee: "TN", texas: "TX", utah: "UT", vermont: "VT",
+    virginia: "VA", washington: "WA", "west virginia": "WV", wisconsin: "WI", wyoming: "WY",
+  };
+
+  function normalizeStateAbbr(value: string): string {
+    const trimmed = value.trim().toLowerCase();
+    if (/^[a-z]{2}$/.test(trimmed)) return trimmed.toUpperCase();
+    return US_STATE_BY_NAME[trimmed] ?? trimmed.toUpperCase();
+  }
+
+  function isAccurateAddressMatch(
+    row: NominatimRow,
+    street: string,
+    city: string,
+    state: string,
+    zipCode: string,
+  ): boolean {
+    const lat = Number(row.lat);
+    const lon = Number(row.lon);
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) return false;
+
+    const addr = row.address ?? {};
+    const road = (addr.road || addr.pedestrian || addr.residential || "").toLowerCase();
+    if (!road) return false;
+
+    const rawWords = street
+      .toLowerCase()
+      .replace(/[^a-z0-9\s]/g, " ")
+      .split(/\s+/)
+      .filter(Boolean);
+    const sigWords = rawWords.filter((w) => !STREET_NOISE.has(w) && !/^\d+$/.test(w));
+    const wordsToCheck = sigWords.length
+      ? sigWords
+      : rawWords.filter((w) => !/^\d+$/.test(w));
+    if (!wordsToCheck.length || !wordsToCheck.some((w) => road.includes(w))) {
+      return false;
+    }
+
+    const inputHouseNum = street.trim().match(/\b(\d+)\b/)?.[1];
+    if (inputHouseNum && addr.house_number) {
+      const resultNum = addr.house_number.trim().match(/^(\d+)/)?.[1];
+      if (resultNum && resultNum !== inputHouseNum) {
+        return false;
+      }
+    }
+
+    const isoState = addr["ISO3166-2-lvl4"];
+    const resultState =
+      isoState && isoState.startsWith("US-")
+        ? isoState.slice(3).toUpperCase()
+        : normalizeStateAbbr(addr.state ?? "");
+    const inputState = normalizeStateAbbr(state);
+    const stateMatches = Boolean(inputState && resultState && inputState === resultState);
+
+    const inputZip5 = zipCode.trim().slice(0, 5);
+    const resultZip5 = (addr.postcode ?? "").trim().slice(0, 5);
+    const zipMatches = Boolean(inputZip5 && resultZip5 && inputZip5 === resultZip5);
+
+    if (!stateMatches && !zipMatches) return false;
+
+    const resultCity = (
+      addr.city ||
+      addr.town ||
+      addr.village ||
+      addr.hamlet ||
+      addr.municipality ||
+      ""
+    ).toLowerCase();
+    const inputCity = city.trim().toLowerCase();
+    if (!zipMatches && resultCity && inputCity && !resultCity.includes(inputCity) && !inputCity.includes(resultCity)) {
+      return false;
+    }
+
+    return true;
+  }
+
+  app.get("/address-suggest", signedIn, ownerOnly, async (req, res) => {
+    const rawQuery = typeof req.query.q === "string" ? req.query.q.trim() : "";
+    if (rawQuery.length < 3 || rawQuery.length > 200) {
+      return res.json([]);
+    }
+    const rows = await searchGeocode(rawQuery, 6);
+    const suggestions = rows
+      .map((row) => {
+        const addr = row.address ?? {};
+        const street = [addr.house_number, addr.road]
+          .filter(Boolean)
+          .join(" ")
+          .trim();
+        const city = (
+          addr.city ||
+          addr.town ||
+          addr.village ||
+          addr.hamlet ||
+          addr.municipality ||
+          ""
+        ).trim();
+        const isoState = addr["ISO3166-2-lvl4"];
+        const state =
+          isoState && isoState.startsWith("US-")
+            ? isoState.slice(3)
+            : (addr.state ?? "").trim();
+        const zip_code = (addr.postcode ?? "").split("-")[0].trim();
+        const label = [street, city, state, zip_code].filter(Boolean).join(", ") || (row.display_name ?? "");
+        return { label, street, city, state, zip_code };
+      })
+      .filter((item) => item.label && (item.street || item.city));
+    return res.json(suggestions);
+  });
+
+  app.get("/address-verify", signedIn, async (req, res) => {
+    const street = typeof req.query.street === "string" ? req.query.street.trim() : "";
+    const city = typeof req.query.city === "string" ? req.query.city.trim() : "";
+    const state = typeof req.query.state === "string" ? req.query.state.trim() : "";
+    const zipCode = typeof req.query.zip_code === "string" ? req.query.zip_code.trim() : "";
+
+    if (!street || !city || !state || street.length > 200 || city.length > 100 || state.length > 50 || zipCode.length > 20) {
+      return res.json({ valid: false });
+    }
+
+    const candidateStreets = [street];
+    const extractedStreet = street.match(/\b(\d+\s+[A-Za-z0-9].*)$/)?.[1]?.trim();
+    if (extractedStreet && extractedStreet.toLowerCase() !== street.toLowerCase()) {
+      candidateStreets.push(extractedStreet);
+    }
+
+    for (const candidateStreet of candidateStreets) {
+      const query = [candidateStreet, city, state, zipCode].filter(Boolean).join(", ");
+      const rows = await searchGeocode(query, 4);
+      const matched = rows.find((row) =>
+        isAccurateAddressMatch(row, candidateStreet, city, state, zipCode),
+      );
+      if (matched) {
+        const addr = matched.address ?? {};
+        const verifiedStreet = [addr.house_number, addr.road].filter(Boolean).join(" ").trim() || candidateStreet;
+        const verifiedQuery = [verifiedStreet, city, state, zipCode].filter(Boolean).join(", ");
+        return res.json({ valid: true, query: verifiedQuery });
+      }
+    }
+    return res.json({ valid: false });
+  });
   app.use(express.static(fileURLToPath(new URL("../public", import.meta.url))));
   app.use((_req, res) => {
     res.status(404).json({ error: "Not found" });

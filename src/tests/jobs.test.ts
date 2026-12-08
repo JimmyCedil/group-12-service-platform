@@ -366,7 +366,13 @@ describe("authorized jobs", () => {
     expect(inProgress.body.every((j: { status: string }) => j.status === "in_progress")).toBe(true);
     expect(inProgress.body).toHaveLength(0);
   });
-    it("allows owners to reopen completed jobs but prevents employees", async () => {
+    it("allows owners and assigned employees to reopen completed jobs while blocking unassigned employees", async () => {
+    const otherEmployee = request.agent(f.app);
+    await otherEmployee
+      .post("/auth/login")
+      .send({ email: jobs.otherUser.email, password: testPassword })
+      .expect(200);
+
     await f.employee
       .patch(`/jobs/${jobs.assigned.job_id}`)
       .send({ status: "in_progress" })
@@ -377,23 +383,101 @@ describe("authorized jobs", () => {
       .send({ status: "completed" })
       .expect(200);
 
-    await f.employee
+    await otherEmployee
       .patch(`/jobs/${jobs.assigned.job_id}`)
       .send({ status: "in_progress" })
-      .expect(403);
+      .expect(404);
 
-    const reopened = await f.owner
+    const employeeReopened = await f.employee
       .patch(`/jobs/${jobs.assigned.job_id}`)
       .send({ status: "in_progress" })
       .expect(200);
 
-    expect(reopened.body.status).toBe("in_progress");
-    expect(reopened.body.completed_at).toBeNull();
+    expect(employeeReopened.body.status).toBe("in_progress");
+    expect(employeeReopened.body.completed_at).toBeNull();
+
+    await f.employee
+      .patch(`/jobs/${jobs.assigned.job_id}`)
+      .send({ status: "completed" })
+      .expect(200);
+
+    const ownerReopened = await f.owner
+      .patch(`/jobs/${jobs.assigned.job_id}`)
+      .send({ status: "in_progress" })
+      .expect(200);
+
+    expect(ownerReopened.body.status).toBe("in_progress");
+    expect(ownerReopened.body.completed_at).toBeNull();
 
     const employeeJob = await f.employee
       .get(`/jobs/${jobs.assigned.job_id}`)
       .expect(200);
 
     expect(employeeJob.body.status).toBe("in_progress");
+  });
+
+  it("lets owners edit and delete jobs while blocking employees", async () => {
+    const editedPayload = {
+      ...jobs.data,
+      title: "Updated Boiler Check",
+      description: "Inspect and bleed radiators",
+      service_street: "450 Elm Ave",
+      service_city: "Cambridge",
+      service_state: "MA",
+      service_zip_code: "02139",
+      scheduled_at: "2026-12-15T15:30:00-05:00",
+      instructions: "Call on arrival",
+    };
+
+    await f.employee
+      .put(`/jobs/${jobs.assigned.job_id}`)
+      .send(editedPayload)
+      .expect(403);
+
+    const updated = await f.owner
+      .put(`/jobs/${jobs.assigned.job_id}`)
+      .send(editedPayload)
+      .expect(200);
+
+    expect(updated.body).toMatchObject({
+      job_id: jobs.assigned.job_id,
+      title: "Updated Boiler Check",
+      description: "Inspect and bleed radiators",
+      service_street: "450 Elm Ave",
+      service_city: "Cambridge",
+      service_state: "MA",
+      service_zip_code: "02139",
+      instructions: "Call on arrival",
+      status: "scheduled",
+    });
+
+    // Existing assignments remain intact after editing job details.
+    const assignments = await f.owner
+      .get(`/jobs/${jobs.assigned.job_id}/assignments`)
+      .expect(200);
+    expect(assignments.body).toHaveLength(1);
+
+    await f.owner.put("/jobs/999999").send(editedPayload).expect(404);
+    await f.owner
+      .put(`/jobs/${jobs.assigned.job_id}`)
+      .send({ ...editedPayload, title: " " })
+      .expect(400);
+
+    await f.employee.delete(`/jobs/${jobs.assigned.job_id}`).send({}).expect(403);
+    await f.owner.delete(`/jobs/${jobs.assigned.job_id}`).send({}).expect(204);
+    await f.owner.get(`/jobs/${jobs.assigned.job_id}`).expect(404);
+    await f.owner.delete(`/jobs/${jobs.assigned.job_id}`).send({}).expect(404);
+  });
+
+  it("checks address-suggest permissions and short query handling", async () => {
+    await f.employee.get("/address-suggest?q=123+Main").expect(403);
+    const shortRes = await f.owner.get("/address-suggest?q=12").expect(200);
+    expect(shortRes.body).toEqual([]);
+  });
+
+  it("requires sign-in for address-verify and rejects incomplete or nonexistent addresses", async () => {
+    await request(f.app).get("/address-verify?street=12+Main+St&city=Boston&state=MA").expect(401);
+    const missing = await f.employee.get("/address-verify?street=12+Main+St").expect(200);
+    expect(missing.body).toEqual({ valid: false });
   });
 });
