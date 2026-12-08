@@ -4,6 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>CrewLink · Sign in</title>
+    <link rel="icon" type="image/png" href="/CrewLink.png" />
     <link rel="stylesheet" href="/styles.css" />
     <script defer src="/app.js"></script>
   </head>
@@ -11,7 +12,7 @@
     <main id="login-view" class="login-layout">
       <section class="brand-panel" aria-label="Welcome to CrewLink">
         <a class="brand" href="/" aria-label="CrewLink home"
-          >CrewLink</a
+          ><img class="brand-logo" src="/CrewLink.png" alt="" />CrewLink</a
         >
         <div class="brand-copy">
           <span class="eyebrow">YOUR CREW. CONNECTED.</span>
@@ -83,28 +84,41 @@
       </section>
     </main>
     <div id="workspace-view" class="workspace" hidden>
-      <aside class="sidebar">
-        <a class="brand" href="/"
-          ><span class="brand-mark" aria-hidden="true">↔</span>CrewLink</a
-        >
-        <nav aria-label="Main navigation">
-          <button id="jobs-nav" class="nav-button active">
-            ▤ <span id="jobs-nav-label">Jobs</span></button
-          ><button id="customers-nav" class="nav-button" hidden>
-            ♙ Customers
-          </button>
-        </nav>
-        <div class="sidebar-bottom">YOUR CREW. CONNECTED.</div>
-      </aside>
-      <section class="workspace-main">
-        <header class="topbar">
+      <header class="topbar">
+        <div class="topbar-brand">
+          <a class="brand" href="/"
+            ><img class="brand-logo" src="/CrewLink.png" alt="" />CrewLink</a
+          >
+        </div>
+        <div class="topbar-bar">
           <span id="role-label" class="role-badge"></span>
-          <div>
-            <span id="user-email"></span
-            ><button id="logout" class="secondary">Sign out</button>
+          <div class="topbar-user">
+            <span id="user-email"></span>
+            <button
+              id="theme-toggle"
+              type="button"
+              class="secondary theme-toggle"
+              aria-pressed="false"
+            >
+              Dark mode
+            </button>
+            <button id="logout" class="secondary">Sign out</button>
           </div>
-        </header>
-        <main class="content">
+        </div>
+      </header>
+      <div class="workspace-body">
+        <aside id="workspace-sidebar" class="sidebar">
+          <nav aria-label="Main navigation">
+            <button id="jobs-nav" class="nav-button active">
+              ▤ <span id="jobs-nav-label">Jobs</span></button
+            ><button id="customers-nav" class="nav-button" hidden>
+              ♙ Customers
+            </button>
+          </nav>
+          <div class="sidebar-bottom">YOUR CREW. CONNECTED.</div>
+        </aside>
+        <section class="workspace-main">
+          <main class="content">
           <div class="page-heading">
             <div>
               <span class="section-label">YOUR WORKSPACE</span>
@@ -125,6 +139,14 @@
               <button type="button" class="filter-chip" data-status="requested">Requested</button>
             </div>
           </div>
+          <div id="job-draft-banner" class="draft-banner" role="status" hidden>
+            <span id="job-draft-text">You have an unfinished job draft. Would you like to resume it?</span>
+            <div class="job-actions">
+              <button id="resume-job-draft" class="primary" type="button">Resume job</button>
+              <button id="start-blank-draft" class="secondary" type="button" hidden>Start blank job</button>
+              <button id="discard-job-draft" class="secondary" type="button">Discard</button>
+            </div>
+          </div>
           <section id="job-editor" class="job-panel" aria-labelledby="job-form-title" hidden>
             <h2 id="job-form-title">Schedule a job</h2>
             <p id="schedule-zone" class="muted"></p>
@@ -138,31 +160,72 @@
                   </div>
                   <select id="job-service" name="service_id" required></select>
                 </div>
-<div><label for="job-title">Job title</label><input id="job-title" name="title" type="text" required /></div>
-<div><label for="job-description">Service description</label><textarea id="job-description" name="description" required></textarea></div>
-<div><label for="job-date">Date</label><input id="job-date" name="date" type="date" required /></div>
-<div><label for="job-time">Time</label><input id="job-time" name="time" type="time" required /></div>
-<div><label for="job-service_street">Street address</label><input id="job-service_street" name="service_street" type="text" required /></div>
-<div><label for="job-service_city">City</label><input id="job-service_city" name="service_city" type="text" required /></div>
-<div><label for="job-service_state">State</label><input id="job-service_state" name="service_state" type="text" required /></div>
-<div><label for="job-service_zip_code">ZIP code</label><input id="job-service_zip_code" name="service_zip_code" type="text" required /></div>
-<div><label for="job-instructions">Instructions (optional)</label><textarea id="job-instructions" name="instructions" ></textarea></div>
-</div>
-              <p id="job-error" class="error" role="alert"></p>
-              <div class="job-actions"><button id="save-job" class="primary" type="submit">Save scheduled job</button><button id="cancel-job" class="secondary" type="button">Cancel</button></div>
+                <div><label for="job-title">Job title</label><input id="job-title" name="title" type="text" required /></div>
+                <div><label for="job-description">Service description</label><textarea id="job-description" name="description" required></textarea></div>
+                <div><label for="job-date">Date</label><input id="job-date" name="date" type="date" required /></div>
+                <div>
+                  <label for="job-hour">Time</label>
+                  <div class="time-picker">
+                    <select id="job-hour" name="hour" aria-label="Hour" required></select>
+                    <span class="time-sep" aria-hidden="true">:</span>
+                    <select id="job-minute" name="minute" aria-label="Minute" required></select>
+                    <select id="job-ampm" name="ampm" aria-label="AM or PM" required>
+                      <option value="AM">AM</option>
+                      <option value="PM">PM</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="autocomplete-field">
+                  <div class="field-header">
+                    <label for="job-service_street">Street address</label>
+                    <a id="job-map-preview" class="map-link" href="#" target="_blank" rel="noopener noreferrer" hidden>View on Google Maps →</a>
+                  </div>
+                  <input id="job-service_street" name="service_street" type="text" autocomplete="off" required />
+                  <div id="job-address-suggestions" class="address-suggestions" role="listbox" aria-label="Address suggestions" hidden></div>
+                </div>
+                <div><label for="job-service_city">City</label><input id="job-service_city" name="service_city" type="text" list="city-suggestions" required /></div>
+                <div><label for="job-service_state">State</label><input id="job-service_state" name="service_state" type="text" list="state-suggestions" required /></div>
+                <div><label for="job-service_zip_code">ZIP code</label><input id="job-service_zip_code" name="service_zip_code" type="text" required /></div>
+                <div class="full-width"><label for="job-instructions">Instructions (optional)</label><textarea id="job-instructions" name="instructions"></textarea></div>
+                <div id="job-assign-container" class="full-width" hidden>
+                  <label>Assign employees (optional)</label>
+                  <div id="job-assign-list" class="job-assign-list"></div>
+                </div>
+              </div>
+              <p id="job-error" class="error" role="alert" hidden></p>
+              <div id="job-form-confirm" class="inline-confirm" role="alert" hidden></div>
+              <div class="job-actions">
+                <button id="save-job" class="primary" type="submit">Save scheduled job</button>
+                <button id="cancel-job" class="secondary" type="button">Cancel</button>
+                <button id="delete-job" class="danger" type="button" hidden>Delete job</button>
+              </div>
             </form>
           </section>
           <section id="customer-editor" class="job-panel" aria-labelledby="customer-form-title" hidden>
             <h2 id="customer-form-title">Add a customer</h2>
+            <p id="customer-redirect-notice" class="info-banner" hidden>Add a customer first so you can schedule a job for them.</p>
             <form id="customer-form">
               <div class="job-form-grid">
                 <div><label for="cust-first-name">First name</label><input id="cust-first-name" name="first_name" type="text" required maxlength="200" /></div>
                 <div><label for="cust-last-name">Last name</label><input id="cust-last-name" name="last_name" type="text" required maxlength="200" /></div>
                 <div><label for="cust-email">Email address</label><input id="cust-email" name="email" type="email" required maxlength="254" /></div>
-                <div><label for="cust-phone">Phone</label><input id="cust-phone" name="phone" type="tel" required maxlength="30" /></div>
-                <div><label for="cust-street">Street address</label><input id="cust-street" name="street" type="text" required maxlength="200" /></div>
-                <div><label for="cust-city">City</label><input id="cust-city" name="city" type="text" required maxlength="100" /></div>
-                <div><label for="cust-state">State</label><input id="cust-state" name="state" type="text" required maxlength="50" /></div>
+                <div>
+                  <div class="field-header">
+                    <label for="cust-phone">Phone</label>
+                    <label class="inline-check"><input id="cust-phone-format" type="checkbox" checked /> Auto-format</label>
+                  </div>
+                  <input id="cust-phone" name="phone" type="tel" required maxlength="30" placeholder="(555) 555-5555" />
+                </div>
+                <div class="autocomplete-field">
+                  <div class="field-header">
+                    <label for="cust-street">Street address</label>
+                    <a id="cust-map-preview" class="map-link" href="#" target="_blank" rel="noopener noreferrer" hidden>View on Google Maps →</a>
+                  </div>
+                  <input id="cust-street" name="street" type="text" autocomplete="off" required maxlength="200" />
+                  <div id="cust-address-suggestions" class="address-suggestions" role="listbox" aria-label="Address suggestions" hidden></div>
+                </div>
+                <div><label for="cust-city">City</label><input id="cust-city" name="city" type="text" list="city-suggestions" required maxlength="100" /></div>
+                <div><label for="cust-state">State</label><input id="cust-state" name="state" type="text" list="state-suggestions" required maxlength="50" /></div>
                 <div><label for="cust-zip">ZIP code</label><input id="cust-zip" name="zip_code" type="text" required maxlength="10" /></div>
               </div>
               <p id="customer-error" class="error" role="alert" hidden></p>
@@ -186,6 +249,9 @@
           <div id="records" class="records"></div>
         </main>
       </section>
+      </div>
     </div>
+    <datalist id="state-suggestions"></datalist>
+    <datalist id="city-suggestions"></datalist>
   </body>
 </html>

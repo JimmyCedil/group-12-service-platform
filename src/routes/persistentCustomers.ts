@@ -10,6 +10,67 @@ function isNonEmptyString(value: unknown): value is string {
   return typeof value === "string" && value.trim().length > 0;
 }
 
+type CustomerValues = {
+  first_name: string;
+  last_name: string;
+  email: string;
+  phone: string;
+  street: string;
+  city: string;
+  state: string;
+  zip_code: string;
+};
+
+function parseCustomerId(raw: string): number | null {
+  if (!/^[1-9]\d*$/.test(raw)) return null;
+  const id = Number(raw);
+  return Number.isSafeInteger(id) ? id : null;
+}
+
+function validateCustomerPayload(
+  body: unknown,
+): { ok: true; values: CustomerValues } | { ok: false; error: string } {
+  if (!isRecord(body)) {
+    return { ok: false, error: "Request body must be a JSON object" };
+  }
+
+  if (
+    !isNonEmptyString(body.first_name) ||
+    !isNonEmptyString(body.last_name) ||
+    !isNonEmptyString(body.email) ||
+    !isNonEmptyString(body.phone) ||
+    !isNonEmptyString(body.street) ||
+    !isNonEmptyString(body.city) ||
+    !isNonEmptyString(body.state) ||
+    !isNonEmptyString(body.zip_code)
+  ) {
+    return {
+      ok: false,
+      error:
+        "first_name, last_name, email, phone, street, city, state, and zip_code must be non-empty strings",
+    };
+  }
+
+  const email = body.email.trim();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return { ok: false, error: "email must be a valid email address" };
+  }
+
+  return {
+    ok: true,
+    values: {
+      first_name: body.first_name.trim(),
+      last_name: body.last_name.trim(),
+      email,
+      phone: body.phone.trim(),
+      street: body.street.trim(),
+      city: body.city.trim(),
+      state: body.state.trim(),
+      zip_code: body.zip_code.trim(),
+    },
+  };
+}
+
 export function createPersistentCustomersRouter(
   db: Kysely<Database>,
 ): Router {
@@ -28,9 +89,9 @@ export function createPersistentCustomersRouter(
 
   // GET: Retrieve one customer by ID
   router.get("/:id", async (req, res) => {
-    const customerId = Number(req.params.id);
+    const customerId = parseCustomerId(req.params.id);
 
-    if (!Number.isInteger(customerId) || customerId <= 0) {
+    if (!customerId) {
       return res.status(400).json({
         error: "Customer ID must be a positive integer",
       });
@@ -52,52 +113,46 @@ export function createPersistentCustomersRouter(
   });
   // POST: Create a new customer
   router.post("/", async (req, res) => {
-    const body: unknown = req.body;
-
-    if (!isRecord(body)) {
-      return res.status(400).json({
-        error: "Request body must be a JSON object",
-      });
-    }
-
-    if (
-      !isNonEmptyString(body.first_name) ||
-      !isNonEmptyString(body.last_name) ||
-      !isNonEmptyString(body.email) ||
-      !isNonEmptyString(body.phone) ||
-      !isNonEmptyString(body.street) ||
-      !isNonEmptyString(body.city) ||
-      !isNonEmptyString(body.state) ||
-      !isNonEmptyString(body.zip_code)
-    ) {
-      return res.status(400).json({
-        error:
-          "first_name, last_name, email, phone, street, city, state, and zip_code must be non-empty strings",
-      });
-    }
-
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(body.email.trim())) {
-      return res.status(400).json({
-        error: "email must be a valid email address",
-      });
+    const parsed = validateCustomerPayload(req.body);
+    if (!parsed.ok) {
+      return res.status(400).json({ error: parsed.error });
     }
 
     const customer = await db
       .insertInto("customer")
-      .values({
-        first_name: body.first_name.trim(),
-        last_name: body.last_name.trim(),
-        email: body.email.trim(),
-        phone: body.phone.trim(),
-        street: body.street.trim(),
-        city: body.city.trim(),
-        state: body.state.trim(),
-        zip_code: body.zip_code.trim(),
-      })
+      .values(parsed.values)
       .returningAll()
       .executeTakeFirstOrThrow();
 
     return res.status(201).json(customer);
+  });
+
+  // PUT: Update an existing customer in place so linked jobs are preserved
+  router.put("/:id", async (req, res) => {
+    const customerId = parseCustomerId(req.params.id);
+    if (!customerId) {
+      return res.status(400).json({
+        error: "Customer ID must be a positive integer",
+      });
+    }
+
+    const parsed = validateCustomerPayload(req.body);
+    if (!parsed.ok) {
+      return res.status(400).json({ error: parsed.error });
+    }
+
+    const updated = await db
+      .updateTable("customer")
+      .set(parsed.values)
+      .where("customer_id", "=", customerId)
+      .returningAll()
+      .executeTakeFirst();
+
+    if (!updated) {
+      return res.status(404).json({ error: "Customer not found" });
+    }
+
+    return res.status(200).json(updated);
   });
 
   return router;

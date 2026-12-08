@@ -6,20 +6,407 @@
   let viewGeneration = 0;
   let customers = [];
   let services = [];
+  let technicians = [];
   let currentJobStatusFilter = "all";
   let loadedJobs = [];
+  let editingJobId = null;
+  let editingCustomerId = null;
+  let returnToJobAfterCustomer = false;
+  let jobDetailGeneration = 0;
 
-  function renderServiceOptions(selectedId) {
+  const US_STATES = [
+    ["AL", "Alabama"], ["AK", "Alaska"], ["AZ", "Arizona"], ["AR", "Arkansas"],
+    ["CA", "California"], ["CO", "Colorado"], ["CT", "Connecticut"], ["DE", "Delaware"],
+    ["DC", "District of Columbia"], ["FL", "Florida"], ["GA", "Georgia"], ["HI", "Hawaii"],
+    ["ID", "Idaho"], ["IL", "Illinois"], ["IN", "Indiana"], ["IA", "Iowa"],
+    ["KS", "Kansas"], ["KY", "Kentucky"], ["LA", "Louisiana"], ["ME", "Maine"],
+    ["MD", "Maryland"], ["MA", "Massachusetts"], ["MI", "Michigan"], ["MN", "Minnesota"],
+    ["MS", "Mississippi"], ["MO", "Missouri"], ["MT", "Montana"], ["NE", "Nebraska"],
+    ["NV", "Nevada"], ["NH", "New Hampshire"], ["NJ", "New Jersey"], ["NM", "New Mexico"],
+    ["NY", "New York"], ["NC", "North Carolina"], ["ND", "North Dakota"], ["OH", "Ohio"],
+    ["OK", "Oklahoma"], ["OR", "Oregon"], ["PA", "Pennsylvania"], ["RI", "Rhode Island"],
+    ["SC", "South Carolina"], ["SD", "South Dakota"], ["TN", "Tennessee"], ["TX", "Texas"],
+    ["UT", "Utah"], ["VT", "Vermont"], ["VA", "Virginia"], ["WA", "Washington"],
+    ["WV", "West Virginia"], ["WI", "Wisconsin"], ["WY", "Wyoming"],
+  ];
+  const COMMON_CITIES = [
+    "Atlanta", "Austin", "Baltimore", "Boston", "Charlotte", "Chicago",
+    "Columbus", "Dallas", "Denver", "Detroit", "Houston", "Indianapolis",
+    "Jacksonville", "Kansas City", "Las Vegas", "Los Angeles", "Miami",
+    "Milwaukee", "Minneapolis", "Nashville", "New Orleans", "New York",
+    "Oklahoma City", "Orlando", "Philadelphia", "Phoenix", "Pittsburgh",
+    "Portland", "Raleigh", "Sacramento", "San Antonio", "San Diego",
+    "San Francisco", "San Jose", "Seattle", "Springfield", "St. Louis",
+    "Tampa", "Tucson", "Washington",
+  ];
+
+  function populateAddressDatalists() {
+    const stateList = $("state-suggestions");
+    stateList.replaceChildren(
+      ...US_STATES.map(([abbr, name]) => new Option(name, abbr)),
+    );
+    refreshCitySuggestions();
+  }
+
+  function refreshCitySuggestions() {
+    const citySet = new Set(COMMON_CITIES);
+    customers.forEach((c) => {
+      if (c.city && c.city.trim()) citySet.add(c.city.trim());
+    });
+    const sorted = Array.from(citySet).sort((a, b) => a.localeCompare(b));
+    $("city-suggestions").replaceChildren(...sorted.map((c) => new Option(c, c)));
+  }
+
+  function mapsSearchUrl(address) {
+    return "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(address);
+  }
+
+  function createMapLink(address, text = "View on Google Maps →") {
+    const link = document.createElement("a");
+    link.href = mapsSearchUrl(address);
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    link.textContent = text;
+    link.className = "map-link";
+    return link;
+  }
+
+  function updateMapPreview(linkEl, parts) {
+    const street = (parts[0] || "").trim();
+    const full = parts.map((p) => (p || "").trim()).filter(Boolean).join(", ");
+    if (!street) {
+      linkEl.hidden = true;
+      linkEl.removeAttribute("href");
+      return;
+    }
+    linkEl.href = mapsSearchUrl(full);
+    linkEl.hidden = false;
+  }
+
+  function formatPhoneNumber(raw) {
+    const digits = raw.replace(/\D/g, "");
+    if (!digits) return "";
+    if (digits.length === 11 && digits.startsWith("1")) {
+      const rest = digits.slice(1);
+      return `1 (${rest.slice(0, 3)}) ${rest.slice(3, 6)}-${rest.slice(6)}`;
+    }
+    if (digits.length <= 3) return digits;
+    if (digits.length <= 6) return `(${digits.slice(0, 3)}) ${digits.slice(3)}`;
+    if (digits.length <= 10) {
+      return `(${digits.slice(0, 3)}) ${digits.slice(3, 6)}-${digits.slice(6)}`;
+    }
+    return `(${digits.slice(0, 3)}) ${digits.slice(3, 6)}-${digits.slice(6, 10)} ${digits.slice(10)}`;
+  }
+
+  function populateTimeSelects(hourSelect, minuteSelect, ampmSelect, currentDate = null) {
+    hourSelect.replaceChildren();
+    for (let h = 1; h <= 12; h++) {
+      hourSelect.add(new Option(String(h), String(h)));
+    }
+    const baseMinutes = [];
+    for (let m = 0; m < 60; m += 5) {
+      baseMinutes.push(String(m).padStart(2, "0"));
+    }
+    if (currentDate && Number.isFinite(currentDate.getTime())) {
+      const exactMin = String(currentDate.getMinutes()).padStart(2, "0");
+      if (!baseMinutes.includes(exactMin)) {
+        baseMinutes.push(exactMin);
+        baseMinutes.sort((a, b) => Number(a) - Number(b));
+      }
+    }
+    minuteSelect.replaceChildren();
+    baseMinutes.forEach((m) => minuteSelect.add(new Option(m, m)));
+    if (!ampmSelect.options.length) {
+      ampmSelect.add(new Option("AM", "AM"));
+      ampmSelect.add(new Option("PM", "PM"));
+    }
+
+    if (currentDate && Number.isFinite(currentDate.getTime())) {
+      const h24 = currentDate.getHours();
+      const ampm = h24 >= 12 ? "PM" : "AM";
+      const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+      hourSelect.value = String(h12);
+      minuteSelect.value = String(currentDate.getMinutes()).padStart(2, "0");
+      ampmSelect.value = ampm;
+    } else {
+      hourSelect.value = "9";
+      minuteSelect.value = "00";
+      ampmSelect.value = "AM";
+    }
+  }
+
+  function readTime24(hourSelect, minuteSelect, ampmSelect) {
+    const h12 = Number(hourSelect.value);
+    const min = minuteSelect.value;
+    const ampm = ampmSelect.value;
+    if (!Number.isInteger(h12) || h12 < 1 || h12 > 12 || !/^\d{2}$/.test(min)) {
+      return "";
+    }
+    let h24 = h12 % 12;
+    if (ampm === "PM") h24 += 12;
+    return String(h24).padStart(2, "0") + ":" + min;
+  }
+
+  function draftStorageKey() {
+    return currentUser ? "crewlink_job_draft_" + currentUser.user_id : null;
+  }
+
+  function loadJobDraft() {
+    const key = draftStorageKey();
+    if (!key) return null;
+    try {
+      const raw = window.localStorage.getItem(key);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === "object" ? parsed : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function clearJobDraft() {
+    const key = draftStorageKey();
+    if (key) {
+      try {
+        window.localStorage.removeItem(key);
+      } catch {
+        // Ignore storage restrictions.
+      }
+    }
+    $("job-draft-banner").hidden = true;
+  }
+
+  function saveJobDraftFromForm() {
+    if (editingJobId !== null || $("job-editor").hidden || !currentUser) return;
+    const key = draftStorageKey();
+    if (!key) return;
+    const technician_ids = Array.from(
+      $("job-assign-list").querySelectorAll("input[type='checkbox']:checked"),
+    ).map((cb) => Number(cb.value));
+    const draft = {
+      customer_id: $("job-customer").value,
+      service_id: $("job-service").value,
+      title: $("job-title").value,
+      description: $("job-description").value,
+      date: $("job-date").value,
+      hour: $("job-hour").value,
+      minute: $("job-minute").value,
+      ampm: $("job-ampm").value,
+      service_street: $("job-service_street").value,
+      service_city: $("job-service_city").value,
+      service_state: $("job-service_state").value,
+      service_zip_code: $("job-service_zip_code").value,
+      instructions: $("job-instructions").value,
+      technician_ids,
+    };
+    const hasContent = Boolean(
+      draft.customer_id ||
+        draft.service_id ||
+        draft.title.trim() ||
+        draft.description.trim() ||
+        draft.date ||
+        draft.service_street.trim() ||
+        draft.service_city.trim() ||
+        draft.service_state.trim() ||
+        draft.service_zip_code.trim() ||
+        draft.instructions.trim() ||
+        technician_ids.length,
+    );
+    try {
+      if (hasContent) {
+        window.localStorage.setItem(key, JSON.stringify(draft));
+      } else {
+        window.localStorage.removeItem(key);
+      }
+    } catch {
+      // Ignore storage restrictions.
+    }
+  }
+
+  function updateDraftBanner() {
+    const isOwner = currentUser?.role === "owner";
+    if (!isOwner || currentPage !== "jobs" || !$("job-editor").hidden) {
+      $("job-draft-banner").hidden = true;
+      return;
+    }
+    const draft = loadJobDraft();
+    if (!draft) {
+      $("job-draft-banner").hidden = true;
+      return;
+    }
+    const label = draft.title && draft.title.trim() ? ` ("${draft.title.trim()}")` : "";
+    $("job-draft-text").textContent =
+      `You have an unfinished job draft${label}. Would you like to resume creating it?`;
+    $("start-blank-draft").hidden = true;
+    $("job-draft-banner").hidden = false;
+  }
+
+  function setupAddressAutocomplete({
+    streetInput,
+    cityInput,
+    stateInput,
+    zipInput,
+    listEl,
+    onFill,
+  }) {
+    let timerId = null;
+    let requestCounter = 0;
+
+    function hideList() {
+      listEl.hidden = true;
+      listEl.replaceChildren();
+    }
+
+    function applySuggestion(item) {
+      if (item.street) streetInput.value = item.street;
+      if (item.city) cityInput.value = item.city;
+      if (item.state) stateInput.value = item.state;
+      if (item.zip_code) zipInput.value = item.zip_code;
+      hideList();
+      if (onFill) onFill();
+    }
+
+    function localCustomerMatches(query) {
+      const q = query.toLowerCase();
+      const seen = new Set();
+      const matches = [];
+      for (const c of customers) {
+        const label = [c.street, c.city, c.state, c.zip_code].filter(Boolean).join(", ");
+        if (!label || seen.has(label.toLowerCase())) continue;
+        if (label.toLowerCase().includes(q)) {
+          seen.add(label.toLowerCase());
+          matches.push({
+            label,
+            street: c.street,
+            city: c.city,
+            state: c.state,
+            zip_code: c.zip_code,
+          });
+        }
+      }
+      return matches.slice(0, 3);
+    }
+
+    function renderSuggestions(items) {
+      if (!items.length) {
+        hideList();
+        return;
+      }
+      listEl.replaceChildren();
+      items.forEach((item) => {
+        const option = document.createElement("button");
+        option.type = "button";
+        option.className = "address-option";
+        option.setAttribute("role", "option");
+        option.textContent = item.label;
+        option.addEventListener("mousedown", (event) => {
+          event.preventDefault();
+          applySuggestion(item);
+        });
+        option.addEventListener("click", () => applySuggestion(item));
+        listEl.append(option);
+      });
+      listEl.hidden = false;
+    }
+
+    streetInput.addEventListener("input", () => {
+      if (timerId) window.clearTimeout(timerId);
+      const q = streetInput.value.trim();
+      if (q.length < 3) {
+        hideList();
+        return;
+      }
+      const localItems = localCustomerMatches(q);
+      if (localItems.length) {
+        renderSuggestions(localItems);
+      }
+      const myReq = ++requestCounter;
+      timerId = window.setTimeout(async () => {
+        const fullQuery = [q, cityInput.value.trim(), stateInput.value.trim()]
+          .filter(Boolean)
+          .join(", ");
+        try {
+          const remoteItems = await api(
+            "/address-suggest?q=" + encodeURIComponent(fullQuery),
+          );
+          if (myReq !== requestCounter || document.activeElement !== streetInput) return;
+          const seen = new Set(localItems.map((i) => i.label.toLowerCase()));
+          const merged = [...localItems];
+          (remoteItems || []).forEach((item) => {
+            if (item.label && !seen.has(item.label.toLowerCase())) {
+              seen.add(item.label.toLowerCase());
+              merged.push(item);
+            }
+          });
+          renderSuggestions(merged.slice(0, 6));
+        } catch {
+          if (myReq === requestCounter && !localItems.length) hideList();
+        }
+      }, 300);
+    });
+
+    streetInput.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") hideList();
+    });
+
+    streetInput.addEventListener("blur", () => {
+      window.setTimeout(hideList, 150);
+    });
+  }
+
+  function setJobError(message) {
+    const el = $("job-error");
+    el.textContent = message || "";
+    el.hidden = !message;
+  }
+
+  function renderServiceOptions(selectedId, fallbackServiceId = null) {
     const select = $("job-service");
     select.replaceChildren(new Option("Choose an option", ""));
-    services.forEach(row => {
+    services.forEach((row) => {
       const opt = new Option(row.name, row.service_id);
-      if (selectedId && row.service_id === selectedId) opt.selected = true;
+      if (selectedId && Number(row.service_id) === Number(selectedId)) opt.selected = true;
       select.add(opt);
     });
-    $("save-job").disabled = !customers.length || !services.length;
-    $("job-error").textContent = !customers.length || !services.length ? "An existing customer and an active service are needed before scheduling a job." : "";
+    if (
+      fallbackServiceId &&
+      !services.some((s) => Number(s.service_id) === Number(fallbackServiceId))
+    ) {
+      const opt = new Option("Service #" + fallbackServiceId + " (inactive)", fallbackServiceId);
+      if (Number(selectedId) === Number(fallbackServiceId)) opt.selected = true;
+      select.add(opt);
+    }
+    $("save-job").disabled = !customers.length || (!services.length && !fallbackServiceId);
+    setJobError(
+      !customers.length || (!services.length && !fallbackServiceId)
+        ? "An existing customer and an active service are needed before scheduling a job."
+        : "",
+    );
   }
+
+  function renderJobAssignCheckboxes(selectedIds = []) {
+    const container = $("job-assign-container");
+    const list = $("job-assign-list");
+    const selectedSet = new Set((selectedIds || []).map(Number));
+    const activeTechs = technicians.filter((t) => t.is_active);
+    list.replaceChildren();
+    if (!activeTechs.length) {
+      container.hidden = true;
+      return;
+    }
+    activeTechs.forEach((tech) => {
+      const label = document.createElement("label");
+      label.className = "assign-check";
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.value = String(tech.technician_id);
+      cb.checked = selectedSet.has(tech.technician_id);
+      label.append(cb, document.createTextNode(tech.first_name + " " + tech.last_name));
+      list.append(label);
+    });
+    container.hidden = false;
+  }
+
   async function api(path, options = {}) {
     const response = await fetch(path, {
       ...options,
@@ -33,15 +420,20 @@
     }
     return data;
   }
+
   function showLogin() {
     viewGeneration++;
     currentUser = undefined;
     currentJobStatusFilter = "all";
     loadedJobs = [];
+    editingJobId = null;
+    editingCustomerId = null;
+    returnToJobAfterCustomer = false;
     document.querySelectorAll(".filter-chip").forEach((c) =>
       c.classList.toggle("active", c.dataset.status === "all"),
     );
     $("jobs-filter-bar").hidden = true;
+    $("job-draft-banner").hidden = true;
     $("job-editor").hidden = true;
     $("job-details").hidden = true;
     $("customer-editor").hidden = true;
@@ -53,6 +445,54 @@
     $("password").value = "";
     document.title = "CrewLink · Sign in";
   }
+
+  function updateSidebarVisibility() {
+    const navButtons = Array.from(
+      document.querySelectorAll("#workspace-sidebar nav .nav-button"),
+    );
+    const visibleCount = navButtons.filter((btn) => !btn.hidden).length;
+    $("workspace-sidebar").hidden = visibleCount <= 1;
+  }
+
+  function hideInlineConfirm(container) {
+    container.hidden = true;
+    container.classList.remove("danger-box");
+    container.replaceChildren();
+  }
+
+  function showInlineConfirm(
+    container,
+    { message, confirmLabel, confirmClass = "primary", danger = false, onConfirm, onCancel },
+  ) {
+    container.classList.toggle("danger-box", danger);
+    const msg = node("span", message);
+    const actions = node("div", undefined, "job-actions");
+    const confirmBtn = node("button", confirmLabel, confirmClass);
+    confirmBtn.type = "button";
+    const cancelBtn = node("button", "Cancel", "secondary");
+    cancelBtn.type = "button";
+
+    confirmBtn.addEventListener("click", async () => {
+      confirmBtn.disabled = true;
+      cancelBtn.disabled = true;
+      try {
+        await onConfirm();
+      } finally {
+        confirmBtn.disabled = false;
+        cancelBtn.disabled = false;
+      }
+    });
+    cancelBtn.addEventListener("click", () => {
+      hideInlineConfirm(container);
+      if (onCancel) onCancel();
+    });
+
+    actions.append(confirmBtn, cancelBtn);
+    container.replaceChildren(msg, actions);
+    container.hidden = false;
+    confirmBtn.focus();
+  }
+
   function showWorkspace(user) {
     viewGeneration++;
     currentUser = user;
@@ -63,15 +503,18 @@
     $("customers-nav").hidden = user.role !== "owner";
     $("jobs-nav-label").textContent =
       user.role === "owner" ? "Jobs" : "My Jobs";
+    updateSidebarVisibility();
     document.title = "CrewLink · Workspace";
     loadPage("jobs");
   }
+
   function node(tag, text, className) {
     const element = document.createElement(tag);
     if (text !== undefined) element.textContent = text;
     if (className) element.className = className;
     return element;
   }
+
   function localSchedule(date, time) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{2}:\d{2}$/.test(time))
       return null;
@@ -89,6 +532,17 @@
       return null;
     return scheduled;
   }
+
+  function formatDateInput(dateObj) {
+    return (
+      dateObj.getFullYear().toString().padStart(4, "0") +
+      "-" +
+      (dateObj.getMonth() + 1).toString().padStart(2, "0") +
+      "-" +
+      dateObj.getDate().toString().padStart(2, "0")
+    );
+  }
+
   function renderRecordsTable(records, page, isOwner) {
     let displayRecords = records;
     if (page === "jobs" && currentJobStatusFilter !== "all") {
@@ -143,6 +597,7 @@
           record.city,
         ].forEach((text) => row.append(node("td", text)));
         const actionsTd = node("td");
+        const btnWrap = node("div", undefined, "job-actions");
         const viewBtn = node("button", "View", "secondary");
         viewBtn.type = "button";
         viewBtn.setAttribute(
@@ -150,14 +605,44 @@
           "View " + record.first_name + " " + record.last_name,
         );
         viewBtn.addEventListener("click", () => showCustomer(record));
-        actionsTd.append(viewBtn);
+        const editBtn = node("button", "Edit", "secondary");
+        editBtn.type = "button";
+        editBtn.setAttribute(
+          "aria-label",
+          "Edit " + record.first_name + " " + record.last_name,
+        );
+        editBtn.addEventListener("click", () => openCustomerEditor(record));
+        btnWrap.append(viewBtn, editBtn);
+        actionsTd.append(btnWrap);
         row.append(actionsTd);
       } else {
         const title = node("td");
+        const titleCell = node("div", undefined, "job-title-cell");
         const detailsButton = node("button", record.title, "text-button");
         detailsButton.type = "button";
         detailsButton.addEventListener("click", () => showJob(record));
-        title.append(detailsButton, node("span", record.description, "small"));
+        titleCell.append(detailsButton, node("span", record.description, "small"));
+        title.append(titleCell);
+
+        const locationTd = node("td");
+        const shortLoc = [record.service_street, record.service_city]
+          .filter(Boolean)
+          .join(", ");
+        const fullLoc = [
+          record.service_street,
+          record.service_city,
+          record.service_state,
+          record.service_zip_code,
+        ]
+          .filter(Boolean)
+          .join(", ");
+        const locWrap = node("div", undefined, "location-cell");
+        locWrap.append(node("span", shortLoc || "Not specified"));
+        if (fullLoc) {
+          locWrap.append(createMapLink(fullLoc, "View on Google Maps →"));
+        }
+        locationTd.append(locWrap);
+
         const assignedTd = node("td");
         if (record.assigned_names && record.assigned_names.length) {
           assignedTd.append(
@@ -170,12 +655,7 @@
         }
         row.append(
           title,
-          node(
-            "td",
-            [record.service_street, record.service_city]
-              .filter(Boolean)
-              .join(", ") || "Not specified",
-          ),
+          locationTd,
           node(
             "td",
             record.scheduled_at
@@ -200,19 +680,14 @@
             ? [{ value: "in_progress", label: "Start" }]
             : record.status === "in_progress"
               ? [{ value: "completed", label: "Complete" }]
-              : isOwner && record.status === "completed"
+              : record.status === "completed"
                 ? [{ value: "in_progress", label: "Reopen" }]
                 : [];
         nextActions.forEach(({ value, label }) => {
           const button = node("button", label, "secondary");
           button.type = "button";
           button.setAttribute("aria-label", label + " " + record.title);
-          button.addEventListener("click", async () => {
-            if (
-              value === "completed" && !window.confirm("Are you sure you want to mark this job as completed?")
-            ){
-              return;
-            }
+          const submitStatus = async () => {
             button.disabled = true;
             try {
               await api("/jobs/" + record.job_id, {
@@ -224,6 +699,38 @@
               $("workspace-message").textContent = error.message;
               button.disabled = false;
             }
+          };
+          button.addEventListener("click", async () => {
+            if (value !== "completed") {
+              await submitStatus();
+              return;
+            }
+            const confirmWrap = node("div", undefined, "row-confirm");
+            const confirmPrompt = node("span", "Mark complete?", "row-confirm-text");
+            const yesBtn = node("button", "Confirm", "secondary");
+            yesBtn.type = "button";
+            const noBtn = node("button", "Cancel", "secondary");
+            noBtn.type = "button";
+            yesBtn.addEventListener("click", async () => {
+              yesBtn.disabled = true;
+              noBtn.disabled = true;
+              try {
+                await api("/jobs/" + record.job_id, {
+                  method: "PATCH",
+                  body: JSON.stringify({ status: value }),
+                });
+                await loadPage("jobs");
+              } catch (error) {
+                $("workspace-message").textContent = error.message;
+                buttons.replaceChildren(button);
+              }
+            });
+            noBtn.addEventListener("click", () => {
+              buttons.replaceChildren(button);
+            });
+            confirmWrap.append(confirmPrompt, yesBtn, noBtn);
+            buttons.replaceChildren(confirmWrap);
+            yesBtn.focus();
           });
           buttons.append(button);
         });
@@ -260,6 +767,7 @@
     $("customers-nav").classList.toggle("active", page === "customers");
     $("records").replaceChildren();
     $("workspace-message").textContent = "Loading…";
+    updateDraftBanner();
     try {
       let records;
       if (page === "jobs") {
@@ -270,8 +778,10 @@
             api("/technicians").catch(() => []),
           ]);
           customers = customerRows;
+          technicians = techRows || [];
+          refreshCitySuggestions();
           const techMap = new Map(
-            (techRows || []).map((t) => [t.technician_id, t]),
+            technicians.map((t) => [t.technician_id, t]),
           );
           await Promise.all(
             jobRows.map(async (job) => {
@@ -279,6 +789,7 @@
                 const assignments = await api(
                   "/jobs/" + job.job_id + "/assignments",
                 );
+                job.assigned_ids = assignments.map((a) => a.technician_id);
                 job.assigned_names = assignments
                   .map((a) => {
                     const tech = techMap.get(a.technician_id);
@@ -288,6 +799,7 @@
                   })
                   .filter(Boolean);
               } catch {
+                job.assigned_ids = [];
                 job.assigned_names = [];
               }
             }),
@@ -301,9 +813,12 @@
         }
       } else {
         records = await api("/" + page);
+        if (page === "customers") {
+          customers = records;
+          refreshCitySuggestions();
+        }
       }
 
-      // Sort jobs by scheduled date/time, with unscheduled jobs at the end. Customers are sorted by last name. -jacobp823
       if (page === "jobs") {
         records.sort((a, b) => {
           if (!a.scheduled_at && !b.scheduled_at) return 0;
@@ -321,32 +836,41 @@
         return;
       $("workspace-message").textContent = "";
       renderRecordsTable(records, page, isOwner);
+      updateDraftBanner();
     } catch (error) {
       $("workspace-message").textContent = error.message;
     }
   }
+
   function showJob(job, saved = false) {
     const details = $("job-details");
     const isOwner = currentUser?.role === "owner";
+    const detailToken = ++jobDetailGeneration;
 
-    // Heading
     const heading = node("h2", saved ? "Job scheduled" : job.title);
 
-    // Status + scheduled date row
     const meta = document.createElement("div");
     meta.className = "job-meta";
     meta.append(
       node("span", job.status.replaceAll("_", " "), "status " + job.status),
-      node("span", job.scheduled_at ? new Date(job.scheduled_at).toLocaleString() : "Not scheduled", "muted")
+      node(
+        "span",
+        job.scheduled_at ? new Date(job.scheduled_at).toLocaleString() : "Not scheduled",
+        "muted",
+      ),
     );
 
-    // Detail list
-    const customerRec = customers.find(c => c.customer_id === job.customer_id);
+    const customerRec = customers.find((c) => c.customer_id === job.customer_id);
     const customerName = customerRec
       ? customerRec.first_name + " " + customerRec.last_name
       : "Customer #" + job.customer_id;
 
-    const addressParts = [job.service_street, job.service_city, job.service_state, job.service_zip_code].filter(Boolean);
+    const addressParts = [
+      job.service_street,
+      job.service_city,
+      job.service_state,
+      job.service_zip_code,
+    ].filter(Boolean);
     const address = addressParts.join(", ");
 
     const list = node("dl");
@@ -358,39 +882,35 @@
       ["Instructions", job.instructions || "None"],
     ].forEach(([label, value]) => list.append(node("dt", label), node("dd", value)));
 
-    // Location row with map link
     const locDt = node("dt", "Location");
     const locDd = document.createElement("dd");
     locDd.textContent = address || "Not specified";
-    if (address) {
-      const mapLink = document.createElement("a");
-      mapLink.href = "https://maps.google.com/?q=" + encodeURIComponent(address);
-      mapLink.target = "_blank";
-      mapLink.rel = "noopener noreferrer";
-      mapLink.textContent = "View map →";
-      mapLink.className = "map-link";
-      locDd.append(" ", mapLink);
+    const locMapLink = address ? createMapLink(address, "View on Google Maps →") : null;
+    if (locMapLink) {
+      locMapLink.hidden = true;
+      locDd.append(" ", locMapLink);
     }
     list.append(locDt, locDd);
 
-    // Status action buttons
     const actionRow = document.createElement("div");
     actionRow.className = "job-actions detail-actions";
+    const detailConfirmBox = document.createElement("div");
+    detailConfirmBox.className = "inline-confirm";
+    detailConfirmBox.setAttribute("role", "alert");
+    detailConfirmBox.hidden = true;
+
     const nextActions =
       job.status === "scheduled"
         ? [{ value: "in_progress", label: "Start job" }]
         : job.status === "in_progress"
           ? [{ value: "completed", label: "Mark complete" }]
-          : isOwner && job.status === "completed"
+          : job.status === "completed"
             ? [{ value: "in_progress", label: "Reopen" }]
             : [];
     nextActions.forEach(({ value, label }) => {
       const btn = node("button", label, "secondary");
       btn.type = "button";
-      btn.addEventListener("click", async () => {
-        if (value === "completed" && !window.confirm("Are you sure you want to mark this job as completed?")) {
-          return;
-        }
+      const runStatusUpdate = async () => {
         btn.disabled = true;
         try {
           const updatedJob = await api("/jobs/" + job.job_id, {
@@ -403,6 +923,17 @@
           $("workspace-message").textContent = err.message;
           btn.disabled = false;
         }
+      };
+      btn.addEventListener("click", async () => {
+        if (value !== "completed") {
+          await runStatusUpdate();
+          return;
+        }
+        showInlineConfirm(detailConfirmBox, {
+          message: "Are you sure you want to mark this job as completed?",
+          confirmLabel: "Yes, mark complete",
+          onConfirm: runStatusUpdate,
+        });
       });
       actionRow.append(btn);
     });
@@ -412,8 +943,14 @@
       details.hidden = true;
     });
     actionRow.append(backBtn);
+
     let rescheduleForm;
     if (isOwner) {
+      const editButton = node("button", "Edit job", "secondary");
+      editButton.type = "button";
+      editButton.addEventListener("click", () => openJobEditor({ mode: "edit", job }));
+      actionRow.append(editButton);
+
       const rescheduleButton = node("button", "Reschedule job", "secondary");
       rescheduleButton.type = "button";
       rescheduleButton.addEventListener("click", () => {
@@ -433,12 +970,7 @@
       dateInput.type = "date";
       dateInput.required = true;
       if (scheduledAt && Number.isFinite(scheduledAt.getTime())) {
-        dateInput.value =
-          scheduledAt.getFullYear().toString().padStart(4, "0") +
-          "-" +
-          (scheduledAt.getMonth() + 1).toString().padStart(2, "0") +
-          "-" +
-          scheduledAt.getDate().toString().padStart(2, "0");
+        dateInput.value = formatDateInput(scheduledAt);
       }
       dateField.append(dateLabel, dateInput);
       dateLabel.htmlFor = "reschedule-date-" + job.job_id;
@@ -446,19 +978,21 @@
 
       const timeField = document.createElement("div");
       const timeLabel = node("label", "Time");
-      const timeInput = document.createElement("input");
-      timeInput.name = "time";
-      timeInput.type = "time";
-      timeInput.required = true;
-      if (scheduledAt && Number.isFinite(scheduledAt.getTime())) {
-        timeInput.value =
-          scheduledAt.getHours().toString().padStart(2, "0") +
-          ":" +
-          scheduledAt.getMinutes().toString().padStart(2, "0");
-      }
-      timeField.append(timeLabel, timeInput);
-      timeLabel.htmlFor = "reschedule-time-" + job.job_id;
-      timeInput.id = timeLabel.htmlFor;
+      const timePicker = document.createElement("div");
+      timePicker.className = "time-picker";
+      const hourSelect = document.createElement("select");
+      hourSelect.id = "reschedule-hour-" + job.job_id;
+      hourSelect.setAttribute("aria-label", "Hour");
+      const minuteSelect = document.createElement("select");
+      minuteSelect.id = "reschedule-minute-" + job.job_id;
+      minuteSelect.setAttribute("aria-label", "Minute");
+      const ampmSelect = document.createElement("select");
+      ampmSelect.id = "reschedule-ampm-" + job.job_id;
+      ampmSelect.setAttribute("aria-label", "AM or PM");
+      populateTimeSelects(hourSelect, minuteSelect, ampmSelect, scheduledAt);
+      timeLabel.htmlFor = hourSelect.id;
+      timePicker.append(hourSelect, node("span", ":", "time-sep"), minuteSelect, ampmSelect);
+      timeField.append(timeLabel, timePicker);
 
       const timeZoneNote = node(
         "p",
@@ -486,9 +1020,12 @@
         scheduleError,
         formActions,
       );
-      rescheduleForm.addEventListener("submit", async event => {
+      rescheduleForm.addEventListener("submit", async (event) => {
         event.preventDefault();
-        const scheduled = localSchedule(dateInput.value, timeInput.value);
+        const scheduled = localSchedule(
+          dateInput.value,
+          readTime24(hourSelect, minuteSelect, ampmSelect),
+        );
         if (!scheduled) {
           scheduleError.textContent = "Choose a valid local date and time.";
           scheduleError.hidden = false;
@@ -515,10 +1052,60 @@
       });
     }
 
-    details.replaceChildren(heading, meta, list, actionRow);
-    if (rescheduleForm) details.append(rescheduleForm);
+    const layout = document.createElement("div");
+    layout.className = "job-details-layout";
+    const mainCol = document.createElement("div");
+    mainCol.className = "job-details-main";
+    mainCol.append(heading, meta, list, actionRow, detailConfirmBox);
+    if (rescheduleForm) mainCol.append(rescheduleForm);
 
-    // Assignment section — owner only
+    const mapCol = document.createElement("aside");
+    mapCol.className = "job-details-map";
+    mapCol.hidden = true;
+    layout.append(mainCol, mapCol);
+    details.replaceChildren(layout);
+
+    if (job.service_street && job.service_city && job.service_state) {
+      const verifyParams = new window.URLSearchParams({
+        street: job.service_street,
+        city: job.service_city,
+        state: job.service_state,
+        zip_code: job.service_zip_code || "",
+      });
+      api("/address-verify?" + verifyParams.toString())
+        .then((result) => {
+          if (detailToken !== jobDetailGeneration || details.hidden || !result?.valid) {
+            return;
+          }
+          const mapQuery = result.query || address;
+          if (locMapLink) {
+            locMapLink.href = mapsSearchUrl(mapQuery);
+            locMapLink.hidden = false;
+          }
+          const mapHeader = document.createElement("div");
+          mapHeader.className = "job-details-map-header";
+          mapHeader.append(
+            node("h3", "Location map"),
+            createMapLink(mapQuery, "Open in Google Maps →"),
+          );
+          const iframe = document.createElement("iframe");
+          iframe.className = "job-map-frame";
+          iframe.title = "Google Maps view for " + mapQuery;
+          iframe.loading = "lazy";
+          iframe.referrerPolicy = "no-referrer-when-downgrade";
+          iframe.src =
+            "https://www.google.com/maps?q=" +
+            encodeURIComponent(mapQuery) +
+            "&z=15&output=embed";
+          mapCol.replaceChildren(mapHeader, iframe);
+          mapCol.hidden = false;
+          layout.classList.add("has-map");
+        })
+        .catch(() => {
+          // Keep map hidden when address verification fails or is unavailable.
+        });
+    }
+
     if (isOwner) {
       const assignedEmployees = node("dd", "Loading…");
       list.append(node("dt", "Assigned employees"), assignedEmployees);
@@ -527,62 +1114,82 @@
       assignSection.append(node("h3", "Assign Employees"));
       const assignStatus = node("p", "Loading employees…", "muted");
       assignSection.append(assignStatus);
-      details.append(assignSection);
+      mainCol.append(assignSection);
 
       Promise.all([api("/technicians"), api("/jobs/" + job.job_id + "/assignments")])
         .then(([techs, assignments]) => {
-          const assignedIds = new Set(assignments.map(a => a.technician_id));
-          const updateAssignedEmployees = ids => {
+          const assignedIds = new Set(assignments.map((a) => a.technician_id));
+          const updateAssignedEmployees = (ids) => {
             const names = techs
-              .filter(tech => ids.has(tech.technician_id))
-              .map(tech => tech.first_name + " " + tech.last_name + (tech.is_active ? "" : " (inactive)"));
+              .filter((tech) => ids.has(tech.technician_id))
+              .map(
+                (tech) =>
+                  tech.first_name +
+                  " " +
+                  tech.last_name +
+                  (tech.is_active ? "" : " (inactive)"),
+              );
             assignedEmployees.textContent = names.join(", ") || "Unassigned";
             return names;
           };
           updateAssignedEmployees(assignedIds);
           assignStatus.remove();
 
-          const activeEmployees = techs.filter(tech => tech.is_active);
+          const activeEmployees = techs.filter((tech) => tech.is_active);
           if (!activeEmployees.length) {
             assignSection.append(node("p", "No active employees found.", "muted"));
           }
           const hasInactiveAssignment = techs.some(
-            tech => !tech.is_active && assignedIds.has(tech.technician_id)
+            (tech) => !tech.is_active && assignedIds.has(tech.technician_id),
           );
-          const inactiveNotice = node("p", "Saving removes inactive employees from this job.", "muted");
+          const inactiveNotice = node(
+            "p",
+            "Saving removes inactive employees from this job.",
+            "muted",
+          );
           if (hasInactiveAssignment) assignSection.append(inactiveNotice);
           if (!activeEmployees.length && !hasInactiveAssignment) return;
 
           const form = document.createElement("form");
           form.className = "assign-form";
-          const employeeOptions = activeEmployees.map(tech => {
+          const employeeOptions = activeEmployees.map((tech) => {
             const label = document.createElement("label");
             label.className = "assign-check";
             const checkbox = document.createElement("input");
             checkbox.type = "checkbox";
             checkbox.value = String(tech.technician_id);
             checkbox.checked = assignedIds.has(tech.technician_id);
-            label.append(checkbox, document.createTextNode(tech.first_name + " " + tech.last_name));
+            label.append(
+              checkbox,
+              document.createTextNode(tech.first_name + " " + tech.last_name),
+            );
             form.append(label);
             return checkbox;
           });
           const saveBtn = node("button", "Save assignments", "secondary assign-save");
           saveBtn.type = "submit";
+          const assignConfirmBox = document.createElement("div");
+          assignConfirmBox.className = "inline-confirm";
+          assignConfirmBox.setAttribute("role", "alert");
+          assignConfirmBox.hidden = true;
           const assignError = node("p", "", "error");
           assignError.hidden = true;
-          form.append(saveBtn, assignError);
+          form.append(assignConfirmBox, saveBtn, assignError);
           assignSection.append(form);
 
           const feedback = node("p", "", "muted");
           feedback.setAttribute("role", "status");
           form.append(feedback);
-          form.addEventListener("change", () => { feedback.textContent = ""; });
-          form.addEventListener("submit", async event => {
-            event.preventDefault();
-            if (saveBtn.disabled) return;
-            const selectedIds = employeeOptions.filter(option => option.checked).map(option => Number(option.value));
+          form.addEventListener("change", () => {
+            feedback.textContent = "";
+            hideInlineConfirm(assignConfirmBox);
+          });
+          const commitAssignments = async (selectedIds) => {
+            hideInlineConfirm(assignConfirmBox);
             saveBtn.disabled = true;
-            employeeOptions.forEach(option => { option.disabled = true; });
+            employeeOptions.forEach((option) => {
+              option.disabled = true;
+            });
             assignError.hidden = true;
             feedback.textContent = "";
             try {
@@ -596,7 +1203,12 @@
                 (record) => record.job_id === job.job_id,
               );
 
-              if (dashboardJob && currentUser?.role === "owner" && currentPage === "jobs") {
+              if (
+                dashboardJob &&
+                currentUser?.role === "owner" &&
+                currentPage === "jobs"
+              ) {
+                dashboardJob.assigned_ids = selectedIds;
                 dashboardJob.assigned_names = names;
                 renderRecordsTable(loadedJobs, "jobs", true);
               }
@@ -608,11 +1220,30 @@
               assignError.hidden = false;
             } finally {
               saveBtn.disabled = false;
-              employeeOptions.forEach(option => { option.disabled = false; });
+              employeeOptions.forEach((option) => {
+                option.disabled = false;
+              });
             }
+          };
+          form.addEventListener("submit", async (event) => {
+            event.preventDefault();
+            if (saveBtn.disabled) return;
+            const selectedIds = employeeOptions
+              .filter((option) => option.checked)
+              .map((option) => Number(option.value));
+            if (selectedIds.length === 0) {
+              showInlineConfirm(assignConfirmBox, {
+                message:
+                  "No employees are selected. Are you sure you want to leave this job unassigned?",
+                confirmLabel: "Yes, leave unassigned",
+                onConfirm: () => commitAssignments(selectedIds),
+              });
+              return;
+            }
+            await commitAssignments(selectedIds);
           });
         })
-        .catch(err => {
+        .catch((err) => {
           assignedEmployees.textContent = "Unavailable";
           assignStatus.textContent = "Could not load employees: " + err.message;
         });
@@ -621,6 +1252,7 @@
     details.hidden = false;
     details.focus();
   }
+
   function showCustomer(customer) {
     const details = $("job-details");
     const heading = node("h2", customer.first_name + " " + customer.last_name);
@@ -628,28 +1260,188 @@
     [
       ["Email", customer.email],
       ["Phone", customer.phone],
-      ["Address", [customer.street, customer.city, customer.state, customer.zip_code].filter(Boolean).join(", ")],
     ].forEach(([label, value]) => list.append(node("dt", label), node("dd", value)));
+    const address = [
+      customer.street,
+      customer.city,
+      customer.state,
+      customer.zip_code,
+    ]
+      .filter(Boolean)
+      .join(", ");
+    const addrDt = node("dt", "Address");
+    const addrDd = document.createElement("dd");
+    addrDd.textContent = address || "Not specified";
+    if (address) {
+      addrDd.append(" ", createMapLink(address, "View on Google Maps →"));
+    }
+    list.append(addrDt, addrDd);
+
+    const actions = node("div", undefined, "job-actions detail-actions");
+    const editBtn = node("button", "Edit customer", "secondary");
+    editBtn.type = "button";
+    editBtn.addEventListener("click", () => openCustomerEditor(customer));
+    const backBtn = node("button", "← Back to customers", "secondary");
+    backBtn.type = "button";
+    backBtn.addEventListener("click", () => {
+      details.hidden = true;
+    });
+    actions.append(editBtn, backBtn);
+
     $("customer-editor").hidden = true;
-    details.replaceChildren(heading, list);
+    details.replaceChildren(heading, list, actions);
     details.hidden = false;
     details.focus();
   }
-  $("new-job").addEventListener("click", async () => {
+
+  function refreshJobMapPreview() {
+    updateMapPreview($("job-map-preview"), [
+      $("job-service_street").value,
+      $("job-service_city").value,
+      $("job-service_state").value,
+      $("job-service_zip_code").value,
+    ]);
+  }
+
+  function refreshCustomerMapPreview() {
+    updateMapPreview($("cust-map-preview"), [
+      $("cust-street").value,
+      $("cust-city").value,
+      $("cust-state").value,
+      $("cust-zip").value,
+    ]);
+  }
+
+  function openCustomerEditor(customer = null, redirectedFromJob = false) {
+    editingCustomerId = customer ? customer.customer_id : null;
+    $("customer-form").reset();
+    $("customer-error").hidden = true;
+    $("customer-error").textContent = "";
+    $("customer-form-title").textContent = customer ? "Edit customer" : "Add a customer";
+    $("save-customer").textContent = customer ? "Save changes" : "Save customer";
+    $("customer-redirect-notice").hidden = !redirectedFromJob;
+    $("cust-phone-format").checked = true;
+    if (customer) {
+      $("cust-first-name").value = customer.first_name || "";
+      $("cust-last-name").value = customer.last_name || "";
+      $("cust-email").value = customer.email || "";
+      $("cust-phone").value = customer.phone || "";
+      $("cust-street").value = customer.street || "";
+      $("cust-city").value = customer.city || "";
+      $("cust-state").value = customer.state || "";
+      $("cust-zip").value = customer.zip_code || "";
+    }
+    refreshCustomerMapPreview();
+    $("job-details").hidden = true;
+    $("customer-editor").hidden = false;
+    $("cust-first-name").focus();
+  }
+
+  async function redirectToAddCustomer() {
+    returnToJobAfterCustomer = true;
+    await loadPage("customers");
+    if (currentUser?.role === "owner" && currentPage === "customers") {
+      openCustomerEditor(null, true);
+    }
+  }
+
+  async function openJobEditor({ mode = "create", job = null, draft = null, preselectCustomerId = null } = {}) {
     const generation = viewGeneration;
     $("new-job").disabled = true;
     $("workspace-message").textContent = "Loading scheduling options…";
     try {
-      const [customerRows, serviceRows] = await Promise.all([api("/customers"), api("/services")]);
+      const [customerRows, serviceRows, techRows] = await Promise.all([
+        api("/customers"),
+        api("/services"),
+        api("/technicians").catch(() => []),
+      ]);
       if (generation !== viewGeneration || currentUser?.role !== "owner") return;
       customers = customerRows;
       services = serviceRows;
+      technicians = techRows || [];
+      refreshCitySuggestions();
+
+      if (mode === "create" && customers.length === 0) {
+        $("workspace-message").textContent = "";
+        await redirectToAddCustomer();
+        return;
+      }
+
+      let assignedIds = [];
+      if (mode === "edit" && job) {
+        const assignments = await api("/jobs/" + job.job_id + "/assignments").catch(() => []);
+        assignedIds = assignments.map((a) => a.technician_id);
+      } else if (draft && Array.isArray(draft.technician_ids)) {
+        assignedIds = draft.technician_ids;
+      }
+
+      editingJobId = mode === "edit" && job ? job.job_id : null;
       $("job-form").reset();
+      $("job-form-title").textContent = editingJobId ? "Edit job" : "Schedule a job";
+      $("save-job").textContent = editingJobId ? "Save changes" : "Save scheduled job";
+      $("delete-job").hidden = !editingJobId;
+
       const custSelect = $("job-customer");
       custSelect.replaceChildren(new Option("Choose an option", ""));
-      customers.forEach(row => custSelect.add(new Option(row.first_name + " " + row.last_name, row.customer_id)));
-      renderServiceOptions();
-      $("schedule-zone").textContent = "Date and time use your time zone: " + Intl.DateTimeFormat().resolvedOptions().timeZone;
+      customers.forEach((row) =>
+        custSelect.add(new Option(row.first_name + " " + row.last_name, row.customer_id)),
+      );
+
+      if (mode === "edit" && job) {
+        custSelect.value = String(job.customer_id);
+        renderServiceOptions(job.service_id, job.service_id);
+        $("job-title").value = job.title || "";
+        $("job-description").value = job.description || "";
+        const scheduledAt = job.scheduled_at ? new Date(job.scheduled_at) : null;
+        if (scheduledAt && Number.isFinite(scheduledAt.getTime())) {
+          $("job-date").value = formatDateInput(scheduledAt);
+          populateTimeSelects($("job-hour"), $("job-minute"), $("job-ampm"), scheduledAt);
+        } else {
+          populateTimeSelects($("job-hour"), $("job-minute"), $("job-ampm"));
+        }
+        $("job-service_street").value = job.service_street || "";
+        $("job-service_city").value = job.service_city || "";
+        $("job-service_state").value = job.service_state || "";
+        $("job-service_zip_code").value = job.service_zip_code || "";
+        $("job-instructions").value = job.instructions || "";
+      } else if (draft) {
+        custSelect.value = draft.customer_id || "";
+        renderServiceOptions(draft.service_id);
+        $("job-title").value = draft.title || "";
+        $("job-description").value = draft.description || "";
+        $("job-date").value = draft.date || "";
+        populateTimeSelects($("job-hour"), $("job-minute"), $("job-ampm"));
+        if (draft.hour) $("job-hour").value = draft.hour;
+        if (draft.minute) $("job-minute").value = draft.minute;
+        if (draft.ampm) $("job-ampm").value = draft.ampm;
+        $("job-service_street").value = draft.service_street || "";
+        $("job-service_city").value = draft.service_city || "";
+        $("job-service_state").value = draft.service_state || "";
+        $("job-service_zip_code").value = draft.service_zip_code || "";
+        $("job-instructions").value = draft.instructions || "";
+      } else {
+        renderServiceOptions();
+        populateTimeSelects($("job-hour"), $("job-minute"), $("job-ampm"));
+        if (preselectCustomerId) {
+          custSelect.value = String(preselectCustomerId);
+          const selectedCust = customers.find((c) => c.customer_id === preselectCustomerId);
+          if (selectedCust) {
+            $("job-service_street").value = selectedCust.street;
+            $("job-service_city").value = selectedCust.city;
+            $("job-service_state").value = selectedCust.state;
+            $("job-service_zip_code").value = selectedCust.zip_code;
+          }
+        }
+      }
+
+      renderJobAssignCheckboxes(assignedIds);
+      refreshJobMapPreview();
+      hideInlineConfirm($("job-form-confirm"));
+      setJobError("");
+      $("schedule-zone").textContent =
+        "Date and time use your time zone: " +
+        Intl.DateTimeFormat().resolvedOptions().timeZone;
+      $("job-draft-banner").hidden = true;
       $("job-details").hidden = true;
       $("service-editor").hidden = true;
       $("job-editor").hidden = false;
@@ -657,53 +1449,228 @@
       $("job-customer").focus();
     } catch (error) {
       if (generation === viewGeneration) $("workspace-message").textContent = error.message;
-    } finally { $("new-job").disabled = false; }
+    } finally {
+      $("new-job").disabled = false;
+    }
+  }
+
+  $("new-job").addEventListener("click", async () => {
+    const existingDraft = loadJobDraft();
+    if (existingDraft) {
+      const label =
+        existingDraft.title && existingDraft.title.trim()
+          ? ` ("${existingDraft.title.trim()}")`
+          : "";
+      $("job-draft-text").textContent =
+        `You left an unfinished job draft${label}. Would you like to resume it or start a blank job?`;
+      $("start-blank-draft").hidden = false;
+      $("job-draft-banner").hidden = false;
+      $("resume-job-draft").focus();
+      return;
+    }
+    await openJobEditor({ mode: "create" });
   });
+
+  $("resume-job-draft").addEventListener("click", async () => {
+    const draft = loadJobDraft();
+    if (!draft) {
+      $("job-draft-banner").hidden = true;
+      return;
+    }
+    await openJobEditor({ mode: "create", draft });
+  });
+
+  $("start-blank-draft").addEventListener("click", async () => {
+    clearJobDraft();
+    await openJobEditor({ mode: "create" });
+  });
+
+  $("discard-job-draft").addEventListener("click", () => {
+    clearJobDraft();
+  });
+
   $("job-customer").addEventListener("change", () => {
-    const customer = customers.find(c => c.customer_id === Number($("job-customer").value));
+    const customer = customers.find(
+      (c) => c.customer_id === Number($("job-customer").value),
+    );
     if (!customer) return;
-    for (const [field, source] of [["street", "street"], ["city", "city"], ["state", "state"], ["zip_code", "zip_code"]])
+    for (const [field, source] of [
+      ["street", "street"],
+      ["city", "city"],
+      ["state", "state"],
+      ["zip_code", "zip_code"],
+    ]) {
       $("job-service_" + field).value = customer[source];
+    }
+    refreshJobMapPreview();
+    saveJobDraftFromForm();
   });
+
+  ["job-service_street", "job-service_city", "job-service_state", "job-service_zip_code"].forEach(
+    (id) => {
+      $(id).addEventListener("input", refreshJobMapPreview);
+    },
+  );
+  ["cust-street", "cust-city", "cust-state", "cust-zip"].forEach((id) => {
+    $(id).addEventListener("input", refreshCustomerMapPreview);
+  });
+
+  $("job-form").addEventListener("input", () => {
+    hideInlineConfirm($("job-form-confirm"));
+    saveJobDraftFromForm();
+  });
+  $("job-form").addEventListener("change", () => {
+    hideInlineConfirm($("job-form-confirm"));
+    saveJobDraftFromForm();
+  });
+
+  $("cust-phone").addEventListener("input", (event) => {
+    if (!$("cust-phone-format").checked) return;
+    if (event.inputType === "deleteContentBackward" || event.inputType === "deleteContentForward") {
+      return;
+    }
+    $("cust-phone").value = formatPhoneNumber($("cust-phone").value);
+  });
+  $("cust-phone-format").addEventListener("change", () => {
+    if ($("cust-phone-format").checked) {
+      $("cust-phone").value = formatPhoneNumber($("cust-phone").value);
+    }
+  });
+
   $("cancel-job").addEventListener("click", () => {
+    if (editingJobId === null) {
+      clearJobDraft();
+    }
+    editingJobId = null;
+    hideInlineConfirm($("job-form-confirm"));
     $("job-editor").hidden = true;
     $("new-job").focus();
   });
-  $("job-form").addEventListener("submit", async event => {
-    event.preventDefault();
-    const generation = viewGeneration;
-    const form = $("job-form");
-    const data = Object.fromEntries(new FormData(form));
-    for (const key of Object.keys(data)) data[key] = data[key].trim();
-    if (Object.entries(data).some(([key, value]) => key !== "instructions" && !value)) {
-      $("job-error").textContent = "Fill out all required fields.";
-      return;
-    }
-    const scheduled = localSchedule(data.date, data.time);
-    if (!scheduled) {
-      $("job-error").textContent = "Choose a valid local date and time.";
-      return;
-    }
-    data.customer_id = Number(data.customer_id);
-    data.service_id = Number(data.service_id);
-    data.scheduled_at = scheduled.toISOString();
-    delete data.date; delete data.time;
+
+  $("delete-job").addEventListener("click", () => {
+    if (!editingJobId) return;
+    showInlineConfirm($("job-form-confirm"), {
+      message: "Are you sure you want to delete this job? This action cannot be undone.",
+      confirmLabel: "Yes, delete job",
+      confirmClass: "danger",
+      danger: true,
+      onConfirm: async () => {
+        $("delete-job").disabled = true;
+        $("save-job").disabled = true;
+        $("cancel-job").disabled = true;
+        setJobError("");
+        try {
+          await api("/jobs/" + editingJobId, { method: "DELETE", body: "{}" });
+          editingJobId = null;
+          hideInlineConfirm($("job-form-confirm"));
+          $("job-editor").hidden = true;
+          $("job-details").hidden = true;
+          $("job-form").reset();
+          await loadPage("jobs");
+        } catch (error) {
+          setJobError(error.message);
+        } finally {
+          $("delete-job").disabled = false;
+          $("save-job").disabled = false;
+          $("cancel-job").disabled = false;
+        }
+      },
+    });
+  });
+
+  async function submitJobPayload(data, selectedTechIds, isEditing, generation) {
+    hideInlineConfirm($("job-form-confirm"));
     $("save-job").disabled = true;
     $("cancel-job").disabled = true;
-    $("job-error").textContent = "";
+    $("delete-job").disabled = true;
+    setJobError("");
     try {
-      const job = await api("/jobs", { method: "POST", body: JSON.stringify(data) });
+      const savedJob = await api(
+        isEditing ? "/jobs/" + editingJobId : "/jobs",
+        {
+          method: isEditing ? "PUT" : "POST",
+          body: JSON.stringify(data),
+        },
+      );
+      if (isEditing || selectedTechIds.length > 0) {
+        await api("/jobs/" + savedJob.job_id + "/assignments", {
+          method: "PUT",
+          body: JSON.stringify({ technician_ids: selectedTechIds }),
+        });
+      }
       if (generation !== viewGeneration || !currentUser) return;
+      if (!isEditing) clearJobDraft();
+      editingJobId = null;
       await loadPage("jobs");
-      if (currentUser && currentPage === "jobs") showJob(job, true);
-      form.reset();
+      if (currentUser && currentPage === "jobs") showJob(savedJob, !isEditing);
+      $("job-form").reset();
     } catch (error) {
-      if (generation === viewGeneration) $("job-error").textContent = error.message;
+      if (generation === viewGeneration) setJobError(error.message);
     } finally {
       $("save-job").disabled = false;
       $("cancel-job").disabled = false;
+      $("delete-job").disabled = false;
     }
+  }
+
+  $("job-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const generation = viewGeneration;
+    const form = $("job-form");
+    const raw = Object.fromEntries(new FormData(form));
+    const data = {
+      customer_id: Number(raw.customer_id),
+      service_id: Number(raw.service_id),
+      title: (raw.title || "").trim(),
+      description: (raw.description || "").trim(),
+      service_street: (raw.service_street || "").trim(),
+      service_city: (raw.service_city || "").trim(),
+      service_state: (raw.service_state || "").trim(),
+      service_zip_code: (raw.service_zip_code || "").trim(),
+      instructions: (raw.instructions || "").trim(),
+    };
+    const dateVal = (raw.date || "").trim();
+    const timeVal = readTime24($("job-hour"), $("job-minute"), $("job-ampm"));
+    if (
+      !data.customer_id ||
+      !data.service_id ||
+      !data.title ||
+      !data.description ||
+      !dateVal ||
+      !timeVal ||
+      !data.service_street ||
+      !data.service_city ||
+      !data.service_state ||
+      !data.service_zip_code
+    ) {
+      setJobError("Fill out all required fields.");
+      return;
+    }
+    const scheduled = localSchedule(dateVal, timeVal);
+    if (!scheduled) {
+      setJobError("Choose a valid local date and time.");
+      return;
+    }
+    data.scheduled_at = scheduled.toISOString();
+
+    const selectedTechIds = Array.from(
+      $("job-assign-list").querySelectorAll("input[type='checkbox']:checked"),
+    ).map((cb) => Number(cb.value));
+
+    const isEditing = editingJobId !== null;
+    if (selectedTechIds.length === 0) {
+      showInlineConfirm($("job-form-confirm"), {
+        message:
+          "No employees are assigned to this job. Are you sure you want to save without assigning an employee?",
+        confirmLabel: "Yes, save unassigned",
+        onConfirm: () => submitJobPayload(data, selectedTechIds, isEditing, generation),
+      });
+      return;
+    }
+
+    await submitJobPayload(data, selectedTechIds, isEditing, generation);
   });
+
   $("new-service-btn").addEventListener("click", () => {
     $("service-form").reset();
     $("service-error").hidden = true;
@@ -715,7 +1682,7 @@
     $("service-editor").hidden = true;
     $("job-service").focus();
   });
-  $("service-form").addEventListener("submit", async event => {
+  $("service-form").addEventListener("submit", async (event) => {
     event.preventDefault();
     const data = Object.fromEntries(new FormData($("service-form")));
     for (const key of Object.keys(data)) data[key] = data[key].trim();
@@ -724,13 +1691,17 @@
     $("service-error").hidden = true;
     $("service-error").textContent = "";
     try {
-      const created = await api("/services", { method: "POST", body: JSON.stringify(data) });
+      const created = await api("/services", {
+        method: "POST",
+        body: JSON.stringify(data),
+      });
       services.push(created);
       services.sort((a, b) => a.name.localeCompare(b.name));
       renderServiceOptions(created.service_id);
       $("service-editor").hidden = true;
       $("service-form").reset();
       $("job-service").value = String(created.service_id);
+      saveJobDraftFromForm();
       $("job-title").focus();
     } catch (err) {
       $("service-error").textContent = err.message;
@@ -739,32 +1710,57 @@
       $("save-service").disabled = false;
     }
   });
-  $("new-customer").addEventListener("click", () => {
-    $("customer-form").reset();
-    $("customer-error").hidden = true;
-    $("customer-error").textContent = "";
-    $("job-details").hidden = true;
-    $("customer-editor").hidden = false;
-    $("cust-first-name").focus();
-  });
+
+  $("new-customer").addEventListener("click", () => openCustomerEditor(null, false));
   $("cancel-customer").addEventListener("click", () => {
+    editingCustomerId = null;
+    returnToJobAfterCustomer = false;
+    $("customer-redirect-notice").hidden = true;
     $("customer-editor").hidden = true;
     $("new-customer").focus();
   });
-  $("customer-form").addEventListener("submit", async event => {
+  $("customer-form").addEventListener("submit", async (event) => {
     event.preventDefault();
     const generation = viewGeneration;
     const data = Object.fromEntries(new FormData($("customer-form")));
     for (const key of Object.keys(data)) data[key] = data[key].trim();
+    if ($("cust-phone-format").checked) {
+      data.phone = formatPhoneNumber(data.phone);
+    }
+    const isEditing = editingCustomerId !== null;
     $("save-customer").disabled = true;
     $("customer-error").hidden = true;
     $("customer-error").textContent = "";
     try {
-      await api("/customers", { method: "POST", body: JSON.stringify(data) });
+      const savedCustomer = await api(
+        isEditing ? "/customers/" + editingCustomerId : "/customers",
+        {
+          method: isEditing ? "PUT" : "POST",
+          body: JSON.stringify(data),
+        },
+      );
       if (generation !== viewGeneration || !currentUser) return;
+      editingCustomerId = null;
       $("customer-editor").hidden = true;
+      $("customer-redirect-notice").hidden = true;
       $("customer-form").reset();
+
+      if (!isEditing && returnToJobAfterCustomer) {
+        returnToJobAfterCustomer = false;
+        await loadPage("jobs");
+        if (currentUser?.role === "owner" && currentPage === "jobs") {
+          await openJobEditor({
+            mode: "create",
+            preselectCustomerId: savedCustomer.customer_id,
+          });
+        }
+        return;
+      }
+
       await loadPage("customers");
+      if (isEditing && currentPage === "customers") {
+        showCustomer(savedCustomer);
+      }
     } catch (err) {
       if (generation === viewGeneration) {
         $("customer-error").textContent = err.message;
@@ -774,6 +1770,7 @@
       $("save-customer").disabled = false;
     }
   });
+
   $("toggle-password").addEventListener("click", () => {
     const visible = $("password").type === "password";
     $("password").type = visible ? "text" : "password";
@@ -824,8 +1821,72 @@
       }
     });
   });
-  $("jobs-nav").addEventListener("click", () => loadPage("jobs"));
-  $("customers-nav").addEventListener("click", () => loadPage("customers"));
+
+  $("jobs-nav").addEventListener("click", () => {
+    returnToJobAfterCustomer = false;
+    loadPage("jobs");
+  });
+  $("customers-nav").addEventListener("click", () => {
+    returnToJobAfterCustomer = false;
+    loadPage("customers");
+  });
+
+  populateAddressDatalists();
+  setupAddressAutocomplete({
+    streetInput: $("job-service_street"),
+    cityInput: $("job-service_city"),
+    stateInput: $("job-service_state"),
+    zipInput: $("job-service_zip_code"),
+    listEl: $("job-address-suggestions"),
+    onFill: () => {
+      refreshJobMapPreview();
+      saveJobDraftFromForm();
+    },
+  });
+  setupAddressAutocomplete({
+    streetInput: $("cust-street"),
+    cityInput: $("cust-city"),
+    stateInput: $("cust-state"),
+    zipInput: $("cust-zip"),
+    listEl: $("cust-address-suggestions"),
+    onFill: refreshCustomerMapPreview,
+  });
+
+  const THEME_STORAGE_KEY = "crewlink_theme";
+
+  function applyTheme(theme) {
+    const isDark = theme === "dark";
+    document.documentElement.dataset.theme = isDark ? "dark" : "light";
+    const toggle = $("theme-toggle");
+    if (toggle) {
+      toggle.setAttribute("aria-pressed", String(isDark));
+      toggle.textContent = isDark ? "Light mode" : "Dark mode";
+    }
+  }
+
+  function loadSavedTheme() {
+    try {
+      return window.localStorage.getItem(THEME_STORAGE_KEY) === "dark"
+        ? "dark"
+        : "light";
+    } catch {
+      return "light";
+    }
+  }
+
+  $("theme-toggle").addEventListener("click", () => {
+    const next =
+      document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+    try {
+      window.localStorage.setItem(THEME_STORAGE_KEY, next);
+    } catch {
+      // Ignore storage restrictions.
+    }
+    applyTheme(next);
+  });
+
+  applyTheme(loadSavedTheme());
+
   api("/auth/me")
     .then((result) => showWorkspace(result.user))
     .catch(() => showLogin());

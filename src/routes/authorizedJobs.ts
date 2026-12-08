@@ -23,6 +23,86 @@ function parseScheduledAt(value: unknown): Date | null {
   return scheduledAt;
 }
 
+type ParsedJobPayload = {
+  customer_id: number;
+  service_id: number;
+  title: string;
+  description: string;
+  service_street: string;
+  service_city: string;
+  service_state: string;
+  service_zip_code: string;
+  scheduled_at: Date;
+  instructions: string;
+};
+
+function parseJobPayload(
+  rawBody: unknown,
+): { ok: true; values: ParsedJobPayload } | { ok: false; error: string } {
+  if (!rawBody || typeof rawBody !== "object" || Array.isArray(rawBody)) {
+    return { ok: false, error: "Request body must be a JSON object" };
+  }
+  const body = rawBody as Record<string, unknown>;
+  const customer = body.customer_id ?? body.customer_ID;
+  const service = body.service_id ?? body.service_ID;
+  if (
+    typeof customer !== "number" ||
+    !Number.isSafeInteger(customer) ||
+    customer <= 0 ||
+    typeof service !== "number" ||
+    !Number.isSafeInteger(service) ||
+    service <= 0 ||
+    typeof body.title !== "string" ||
+    !body.title.trim() ||
+    typeof body.description !== "string" ||
+    !body.description.trim()
+  ) {
+    return {
+      ok: false,
+      error: "Valid customer_id, service_id, title and description are required",
+    };
+  }
+  const address = {
+    service_street: body.service_street ?? body.service_Street ?? "",
+    service_city: body.service_city ?? body.service_City ?? "",
+    service_state: body.service_state ?? body.service_State ?? "",
+    service_zip_code: body.service_zip_code ?? body.service_Zip_Code ?? "",
+  };
+  if (Object.values(address).some((value) => typeof value !== "string")) {
+    return { ok: false, error: "Address fields must be strings" };
+  }
+  if (Object.values(address).some((value) => !(value as string).trim())) {
+    return { ok: false, error: "A complete service address is required" };
+  }
+  // Require an explicit offset so browser and server time zones cannot shift a job.
+  const scheduledAt = parseScheduledAt(body.scheduled_at);
+  if (!scheduledAt) {
+    return {
+      ok: false,
+      error: "A valid date and time with a time zone are required",
+    };
+  }
+  if (body.instructions !== undefined && typeof body.instructions !== "string") {
+    return { ok: false, error: "Instructions must be text" };
+  }
+
+  return {
+    ok: true,
+    values: {
+      customer_id: customer,
+      service_id: service,
+      title: body.title.trim(),
+      description: body.description.trim(),
+      service_street: (address.service_street as string).trim(),
+      service_city: (address.service_city as string).trim(),
+      service_state: (address.service_state as string).trim(),
+      service_zip_code: (address.service_zip_code as string).trim(),
+      scheduled_at: scheduledAt,
+      instructions: (body.instructions ?? "").trim(),
+    },
+  };
+}
+
 export function createAuthorizedJobsRouter(db: Kysely<Database>): Router {
   const router = Router();
   const visibleJobs = (user: Identity) => {
@@ -77,80 +157,116 @@ export function createAuthorizedJobsRouter(db: Kysely<Database>): Router {
     if (!job) return res.status(404).json({ error: "Job not found" });
     return res.json(job);
   });
-  // Owners schedule jobs; the server controls their initial status.
-  router.post("/", ownerOnly, async (req, res) => {
-    const body = req.body;
-    if (!body || typeof body !== "object" || Array.isArray(body))
-      return res
-        .status(400)
-        .json({ error: "Request body must be a JSON object" });
-    const customer = body.customer_id ?? body.customer_ID;
-    const service = body.service_id ?? body.service_ID;
-    if (
-      !Number.isSafeInteger(customer) ||
-      customer <= 0 ||
-      !Number.isSafeInteger(service) ||
-      service <= 0 ||
-      typeof body.title !== "string" ||
-      !body.title.trim() ||
-      typeof body.description !== "string" ||
-      !body.description.trim()
-    )
-      return res
-        .status(400)
-        .json({
-          error:
-            "Valid customer_id, service_id, title and description are required",
-        });
-    const address = {
-      service_street: body.service_street ?? body.service_Street ?? "",
-      service_city: body.service_city ?? body.service_City ?? "",
-      service_state: body.service_state ?? body.service_State ?? "",
-      service_zip_code: body.service_zip_code ?? body.service_Zip_Code ?? "",
-    };
-    if (Object.values(address).some((value) => typeof value !== "string"))
-      return res.status(400).json({ error: "Address fields must be strings" });
-    if (Object.values(address).some(value => !value.trim()))
-      return res.status(400).json({ error: "A complete service address is required" });
-    // Require an explicit offset so browser and server time zones cannot shift a job.
-    const scheduledAt = parseScheduledAt(body.scheduled_at);
-    if (!scheduledAt)
-      return res.status(400).json({ error: "A valid date and time with a time zone are required" });
-    if (body.instructions !== undefined && typeof body.instructions !== "string")
-      return res.status(400).json({ error: "Instructions must be text" });
+  async function validateReferences(
+    customerId: number,
+    serviceId: number,
+    existingServiceId?: number,
+  ): Promise<boolean> {
     const foundCustomer = await db
       .selectFrom("customer")
       .select("customer_id")
-      .where("customer_id", "=", customer)
+      .where("customer_id", "=", customerId)
       .executeTakeFirst();
     const foundService = await db
       .selectFrom("service")
       .select("service_id")
-      .where("service_id", "=", service)
-      .where("is_active", "=", true)
+      .where("service_id", "=", serviceId)
+      .where((eb) =>
+        existingServiceId !== undefined
+          ? eb.or([
+              eb("is_active", "=", true),
+              eb("service_id", "=", existingServiceId),
+            ])
+          : eb("is_active", "=", true),
+      )
       .executeTakeFirst();
-    if (!foundCustomer || !foundService)
+    return Boolean(foundCustomer && foundService);
+  }
+
+  // Owners schedule jobs; the server controls their initial status.
+  router.post("/", ownerOnly, async (req, res) => {
+    const parsed = parseJobPayload(req.body);
+    if (!parsed.ok) {
+      return res.status(400).json({ error: parsed.error });
+    }
+    const { values } = parsed;
+    if (!(await validateReferences(values.customer_id, values.service_id))) {
       return res
         .status(400)
         .json({ error: "Choose an existing customer and active service" });
+    }
     const job = await db
       .insertInto("job")
       .values({
-        customer_id: customer,
-        service_id: service,
-        title: body.title.trim(),
-        description: body.description.trim(),
-        service_street: address.service_street.trim(),
-        service_city: address.service_city.trim(),
-        service_state: address.service_state.trim(),
-        service_zip_code: address.service_zip_code.trim(),
-        scheduled_at: scheduledAt,
+        ...values,
         status: "scheduled",
-        instructions: (body.instructions ?? "").trim(),
       })
       .returningAll()
       .executeTakeFirstOrThrow();
     return res.status(201).json(job);
+  });
+
+  // Owners can edit full job details without altering status or assignments.
+  router.put("/:id", ownerOnly, async (req, res) => {
+    const jobId = Number(req.params.id);
+    const existing = await db
+      .selectFrom("job")
+      .select(["job_id", "service_id"])
+      .where("job_id", "=", jobId)
+      .executeTakeFirst();
+    if (!existing) {
+      return res.status(404).json({ error: "Job not found" });
+    }
+    const parsed = parseJobPayload(req.body);
+    if (!parsed.ok) {
+      return res.status(400).json({ error: parsed.error });
+    }
+    const { values } = parsed;
+    if (
+      !(await validateReferences(
+        values.customer_id,
+        values.service_id,
+        existing.service_id,
+      ))
+    ) {
+      return res
+        .status(400)
+        .json({ error: "Choose an existing customer and active service" });
+    }
+    const updated = await db
+      .updateTable("job")
+      .set(values)
+      .where("job_id", "=", jobId)
+      .returningAll()
+      .executeTakeFirst();
+    if (!updated) {
+      return res.status(404).json({ error: "Job not found" });
+    }
+    return res.json(updated);
+  });
+
+  // Owners can delete a job unless an invoice is attached.
+  router.delete("/:id", ownerOnly, async (req, res) => {
+    const jobId = Number(req.params.id);
+    const invoice = await db
+      .selectFrom("invoice")
+      .select("invoice_id")
+      .where("job_id", "=", jobId)
+      .executeTakeFirst();
+    if (invoice) {
+      return res.status(409).json({
+        error: "Cannot delete a job that already has an invoice",
+      });
+    }
+    const deleted = await db
+      .deleteFrom("job")
+      .where("job_id", "=", jobId)
+      .returning("job_id")
+      .executeTakeFirst();
+    if (!deleted) {
+      return res.status(404).json({ error: "Job not found" });
+    }
+    return res.status(204).end();
   });
   router.patch("/:id", async (req, res) => {
     const body = req.body;
@@ -211,16 +327,6 @@ export function createAuthorizedJobsRouter(db: Kysely<Database>): Router {
 
     if (!existingJob) {
       return res.status(404).json({ error: "Job not found" });
-    }
-
-    if (
-      res.locals.user.role === "technician" &&
-      existingJob.status === "completed" &&
-      body.status === "in_progress"
-    ) {
-      return res.status(403).json({
-        error: "Only owners may reopen completed jobs",
-      });
     }
     const job = await db
       .updateTable("job")

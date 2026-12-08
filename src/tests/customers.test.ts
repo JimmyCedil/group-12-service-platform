@@ -68,4 +68,43 @@ describe("owner customer access", () => {
       .send(withoutAddress)
       .expect(400);
   });
+
+  it("lets owners edit an existing customer while preserving customer_id", async () => {
+    const created = await f.owner
+      .post("/customers")
+      .send(customerData)
+      .expect(201);
+
+    const updatedPayload = {
+      ...customerData,
+      first_name: "Jordan",
+      phone: "(555) 987-6543",
+      city: "Boston",
+    };
+
+    const updated = await f.owner
+      .put(`/customers/${created.body.customer_id}`)
+      .send(updatedPayload)
+      .expect(200);
+
+    expect(updated.body).toEqual({
+      customer_id: created.body.customer_id,
+      ...updatedPayload,
+    });
+
+    await f.employee
+      .put(`/customers/${created.body.customer_id}`)
+      .send(updatedPayload)
+      .expect(403);
+
+    await f.owner
+      .put(`/customers/${created.body.customer_id}`)
+      .send({ ...updatedPayload, email: "bad-email" })
+      .expect(400);
+
+    await f.owner
+      .put("/customers/999999")
+      .send(updatedPayload)
+      .expect(404);
+  });
 });
