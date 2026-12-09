@@ -21,6 +21,11 @@ type CustomerValues = {
   zip_code: string;
 };
 
+const customerColumns = [
+  "customer_id", "first_name", "last_name", "email", "phone",
+  "street", "city", "state", "zip_code",
+] as const;
+
 function parseCustomerId(raw: string): number | null {
   if (!/^[1-9]\d*$/.test(raw)) return null;
   const id = Number(raw);
@@ -80,7 +85,8 @@ export function createPersistentCustomersRouter(
   router.get("/", async (_req, res) => {
     const customers = await db
       .selectFrom("customer")
-      .selectAll()
+      .where("workspace_id", "=", res.locals.user.workspace_id)
+      .select(customerColumns)
       .orderBy("customer_id")
       .execute();
 
@@ -99,7 +105,8 @@ export function createPersistentCustomersRouter(
 
     const customer = await db
       .selectFrom("customer")
-      .selectAll()
+      .where("workspace_id", "=", res.locals.user.workspace_id)
+      .select(customerColumns)
       .where("customer_id", "=", customerId)
       .executeTakeFirst();
 
@@ -120,8 +127,8 @@ export function createPersistentCustomersRouter(
 
     const customer = await db
       .insertInto("customer")
-      .values(parsed.values)
-      .returningAll()
+      .values({ ...parsed.values, workspace_id: res.locals.user.workspace_id })
+      .returning(customerColumns)
       .executeTakeFirstOrThrow();
 
     return res.status(201).json(customer);
@@ -143,9 +150,10 @@ export function createPersistentCustomersRouter(
 
     const updated = await db
       .updateTable("customer")
+      .where("workspace_id", "=", res.locals.user.workspace_id)
       .set(parsed.values)
       .where("customer_id", "=", customerId)
-      .returningAll()
+      .returning(customerColumns)
       .executeTakeFirst();
 
     if (!updated) {

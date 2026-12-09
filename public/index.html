@@ -72,9 +72,9 @@
             </button>
           </form>
           <p class="account-help">
-            Need an account or help signing in?<br />Contact your business owner
-            or administrator.
+            New business? <a class="signup-link" href="/signup.html">Sign up as a business owner</a>
           </p>
+          <p class="muted">Joining a crew? Ask your owner for an invite link.</p>
           <div class="secure-note">
             <span aria-hidden="true">◇</span> Secure access for owners and
             employees
@@ -94,6 +94,7 @@
           <span id="role-label" class="role-badge"></span>
           <div class="topbar-user">
             <span id="user-email"></span>
+            <button id="invite-employee" class="secondary" type="button" hidden>Invite employee</button>
             <button
               id="theme-toggle"
               type="button"
@@ -253,5 +254,22 @@
     </div>
     <datalist id="state-suggestions"></datalist>
     <datalist id="city-suggestions"></datalist>
+    <dialog id="invite-dialog" class="invite-dialog" aria-labelledby="invite-title">
+      <button id="close-invite" class="text-button invite-close" type="button" aria-label="Close invitation">Close</button>
+      <h2 id="invite-title">Invite an employee</h2>
+      <p class="muted">Send a one-time link so your employee can set up their own login.</p>
+      <form id="invite-form">
+        <label for="invite-email">Employee email</label>
+        <input id="invite-email" type="email" maxlength="254" required />
+        <p id="invite-error" class="error" role="alert" hidden></p>
+        <button id="generate-invite" class="primary" type="submit">Generate invite link</button>
+      </form>
+      <div id="invite-result" class="signup-finished" hidden>
+        <label for="invite-url">Invitation link</label>
+        <input id="invite-url" type="text" readonly />
+        <button id="copy-invite" class="secondary" type="button">Copy link</button>
+        <p id="invite-status" class="muted" role="status">This link expires in 48 hours. Share it privately.</p>
+      </div>
+    </dialog>
   </body>
 </html>

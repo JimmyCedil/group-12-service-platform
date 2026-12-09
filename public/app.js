@@ -439,6 +439,7 @@
     $("customer-editor").hidden = true;
     $("service-editor").hidden = true;
     $("job-form").reset();
+    $("invite-dialog").close();
     $("workspace-view").hidden = true;
     $("login-view").hidden = false;
     $("records").replaceChildren();
@@ -501,6 +502,7 @@
     $("user-email").textContent = user.email;
     $("role-label").textContent = user.role === "owner" ? "Owner" : "Employee";
     $("customers-nav").hidden = user.role !== "owner";
+    $("invite-employee").hidden = user.role !== "owner";
     $("jobs-nav-label").textContent =
       user.role === "owner" ? "Jobs" : "My Jobs";
     updateSidebarVisibility();
@@ -1798,6 +1800,46 @@
     } finally {
       $("sign-in").disabled = false;
       $("sign-in").textContent = "Sign in";
+    }
+  });
+  $("invite-employee").addEventListener("click", () => {
+    $("invite-form").reset();
+    $("invite-form").hidden = false;
+    $("invite-result").hidden = true;
+    $("invite-error").hidden = true;
+    $("invite-url").value = "";
+    $("invite-status").textContent = "This link expires in 48 hours. Share it privately.";
+    $("invite-dialog").showModal();
+    $("invite-email").focus();
+  });
+  $("close-invite").addEventListener("click", () => $("invite-dialog").close());
+  $("invite-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    $("generate-invite").disabled = true;
+    $("invite-error").hidden = true;
+    try {
+      const result = await api("/auth/invites", {
+        method: "POST",
+        body: JSON.stringify({ email: $("invite-email").value }),
+      });
+      $("invite-url").value = new window.URL("/signup.html#invite=" + result.token, window.location.origin).href;
+      $("invite-result").hidden = false;
+      $("invite-form").hidden = true;
+      $("copy-invite").focus();
+    } catch (error) {
+      $("invite-error").textContent = error.message;
+      $("invite-error").hidden = false;
+    } finally {
+      $("generate-invite").disabled = false;
+    }
+  });
+  $("copy-invite").addEventListener("click", async () => {
+    try {
+      await window.navigator.clipboard.writeText($("invite-url").value);
+      $("invite-status").textContent = "Link copied. It expires in 48 hours.";
+    } catch {
+      $("invite-url").select();
+      $("invite-status").textContent = "Copy the selected link and share it privately.";
     }
   });
   $("logout").addEventListener("click", async () => {

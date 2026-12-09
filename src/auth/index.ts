@@ -2,10 +2,12 @@ import { createHash, randomBytes } from "node:crypto";
 import { Router, type RequestHandler } from "express";
 import type { Kysely } from "kysely";
 import type { Database } from "../db/types.js";
+import { addRegistrationRoutes } from "./registration.js";
 import { hashPassword, verifyPassword } from "./passwords.js";
 
 export type Identity = {
   user_id: number;
+  workspace_id: number;
   email: string;
   role: "owner" | "technician";
 };
@@ -63,7 +65,7 @@ export function authentication(db: Kysely<Database>): RequestHandler {
     const session = await db
       .selectFrom("session")
       .innerJoin("user", "user.user_id", "session.user_id")
-      .select(["user.user_id", "user.email", "user.role"])
+      .select(["user.user_id", "user.email", "user.role", "user.workspace_id"])
       .where("token_hash", "=", digest(token))
       .where("expires_at", ">", new Date())
       .executeTakeFirst();
@@ -76,6 +78,7 @@ export function authentication(db: Kysely<Database>): RequestHandler {
         .selectFrom("technician")
         .select("technician_id")
         .where("user_id", "=", session.user_id)
+        .where("workspace_id", "=", session.workspace_id)
         .where("is_active", "=", true)
         .executeTakeFirst();
       if (!active) {
@@ -97,19 +100,15 @@ export const ownerOnly: RequestHandler = (_req, res, next) => {
 export function createAuthRouter(db: Kysely<Database>): Router {
   const router = Router();
   const attempts = new Map<string, { count: number; until: number }>();
-  const dummyHash = hashPassword(randomBytes(32).toString("hex"));
-  router.post("/login", async (req, res) => {
-    res.set("Cache-Control", "no-store");
-    const key = req.ip ?? "unknown";
+  const throttle: RequestHandler = (req, res, next) => {
+    const key = `${req.path}:${req.ip ?? "unknown"}`;
     const now = Date.now();
     for (const [ip, value] of attempts)
       if (value.until <= now) attempts.delete(ip);
     const attempt = attempts.get(key);
     if (attempt && attempt.count >= 10) {
       res.set("Retry-After", String(Math.ceil((attempt.until - now) / 1000)));
-      return res
-        .status(429)
-        .json({ error: "Too many attempts. Try again in 15 minutes" });
+      return res.status(429).json({ error: "Too many attempts. Try again in 15 minutes" });
     }
     if (!attempts.has(key) && attempts.size >= 10000)
       return res.status(429).json({ error: "Please try again later" });
@@ -117,6 +116,13 @@ export function createAuthRouter(db: Kysely<Database>): Router {
       count: (attempt?.count ?? 0) + 1,
       until: attempt?.until ?? now + 15 * 60 * 1000,
     });
+    next();
+  };
+  const dummyHash = hashPassword(randomBytes(32).toString("hex"));
+  addRegistrationRoutes(router, db, authentication(db), ownerOnly, throttle);
+  router.post("/login", throttle, async (req, res) => {
+    res.set("Cache-Control", "no-store");
+    const now = Date.now();
     const { email, password } = req.body ?? {};
     if (
       typeof email !== "string" ||
@@ -143,12 +149,13 @@ export function createAuthRouter(db: Kysely<Database>): Router {
         .selectFrom("technician")
         .select("technician_id")
         .where("user_id", "=", user.user_id)
+        .where("workspace_id", "=", user.workspace_id)
         .where("is_active", "=", true)
         .executeTakeFirst();
       if (!active)
         return res.status(401).json({ error: "Incorrect email or password" });
     }
-    attempts.delete(key);
+    attempts.delete(`/login:${req.ip ?? "unknown"}`);
     const oldToken = readToken(req.headers.cookie);
     if (oldToken)
       await db
@@ -185,7 +192,8 @@ export function createAuthRouter(db: Kysely<Database>): Router {
     return res.status(204).end();
   });
   router.get("/me", authentication(db), (_req, res) => {
-    res.set("Cache-Control", "no-store").json({ user: res.locals.user });
+    const { user_id, email, role } = res.locals.user;
+    res.set("Cache-Control", "no-store").json({ user: { user_id, email, role } });
   });
   return router;
 }

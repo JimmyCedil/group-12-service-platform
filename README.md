@@ -19,7 +19,8 @@ an owner/employee login screen and a small role-aware workspace, served from
   schedule in their job list and details.
 - Owners can add customers and view the customer directory from the workspace;
   customer access remains owner-only.
-- Photo uploads, registration, password reset, and invoice UI are not implemented.
+- Business owners can sign up for a private workspace and invite employees.
+- Photo uploads, password reset, and invoice UI are not implemented.
 
 ## Tools
 
@@ -148,6 +149,23 @@ in a Docker volume.
 
 Returns a JSON message indicating that the API is running.
 
+## Business sign-up and employee invitations
+
+Choose **Sign up as a business owner** on the login page. New businesses start
+with an empty workspace. Owners can add a customer and a service before
+scheduling their first job. Customers do not need a login.
+
+Choose **Invite employee** in the owner dashboard, enter the employee email,
+and share the generated link privately. The link expires after 48 hours and
+works once, using the email entered by the owner. Employees choose their own
+passwords and see only their assigned jobs. CrewLink does not send invitation
+emails or verify business-owner email addresses.
+
+Migration 004 keeps existing accounts and records together in the original
+CrewLink workspace. Back up the hosted database before first deployment of this
+migration. Startup applies it automatically. A database backup is required to
+reverse it.
+
 ## Login and permissions (issue #4)
 
 After starting PostgreSQL, apply migrations and create development accounts:
@@ -224,8 +242,7 @@ before relying on per-client IP throttling.
 
 Production requires HTTPS, `NODE_ENV=production` (Secure cookies), and
 `APP_ORIGIN` set to the public origin, for example `https://crewlink.example`.
-Expired sessions are cleaned up on successful login. Password reset/account
-provisioning beyond the development seed is separate work.
+Expired sessions are cleaned up on successful login. Password reset is not implemented.
 
 ### Verification
 

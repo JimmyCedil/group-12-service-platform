@@ -22,6 +22,8 @@ type NullableTimestamp = ColumnType<
 type Money = ColumnType<string, string, string>;
 
 export interface Database {
+  workspace: { workspace_id: Generated<number>; name: string };
+  employee_invite: { token_hash: string; workspace_id: number; email: string; expires_at: Timestamp };
   session: SessionTable;
   user: UserTable;
   customer: CustomerTable;
@@ -35,6 +37,7 @@ export interface Database {
 }
 
 export interface UserTable {
+  workspace_id: Generated<number>;
   user_id: Generated<number>;
   email: string;
   password_hash: string;
@@ -43,6 +46,7 @@ export interface UserTable {
 }
 
 export interface CustomerTable {
+  workspace_id: Generated<number>;
   customer_id: Generated<number>;
   first_name: string;
   last_name: string;
@@ -55,6 +59,7 @@ export interface CustomerTable {
 }
 
 export interface TechnicianTable {
+  workspace_id: Generated<number>;
   technician_id: Generated<number>;
   user_id: number;
   first_name: string;
@@ -64,6 +69,7 @@ export interface TechnicianTable {
 }
 
 export interface ServiceTable {
+  workspace_id: Generated<number>;
   service_id: Generated<number>;
   name: string;
   description: string;
@@ -72,6 +78,7 @@ export interface ServiceTable {
 }
 
 export interface JobTable {
+  workspace_id: Generated<number>;
   job_id: Generated<number>;
   customer_id: number;
   service_id: number;
@@ -91,6 +98,7 @@ export interface JobTable {
 }
 
 export interface JobAssignmentTable {
+  workspace_id: Generated<number>;
   job_id: number;
   technician_id: number;
   assigned_at: DefaultTimestamp;

@@ -783,3 +783,93 @@ td strong {
 .assign-check input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--teal); cursor: pointer; flex-shrink: 0; }
 .assign-save { margin-top: 14px; }
 @media (max-width: 700px) { .job-form-grid { grid-template-columns: 1fr; } .job-panel { padding: 16px; } }
+
+.signup-layout {
+  min-height: 100svh;
+}
+.signup-brand {
+  background: radial-gradient(ellipse at 12% 98%, #16696e 0, transparent 55%),
+    linear-gradient(150deg, #102a43, #0a2032 75%);
+}
+.signup-brand .brand-copy {
+  max-width: 490px;
+}
+.signup-brand h1 {
+  font-size: clamp(2.4rem, 4.7vw, 4.9rem);
+  line-height: 1.05;
+  letter-spacing: -0.055em;
+  text-wrap: balance;
+}
+.signup-card {
+  max-width: 415px;
+}
+.signup-card h2 {
+  margin-top: 25px;
+  text-wrap: balance;
+}
+.signup-back,
+.signup-link,
+.signup-finished a {
+  color: #007579;
+  font-size: 0.9rem;
+  font-weight: 700;
+  text-underline-offset: 4px;
+}
+.signup-card form,
+.signup-fields {
+  display: grid;
+  gap: 18px;
+}
+.signup-employee {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.signup-full {
+  grid-column: 1 / -1;
+}
+.signup-hint {
+  margin: 7px 0 0;
+}
+.signup-card button {
+  margin-top: 0;
+}
+.signup-finished {
+  margin-top: 22px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+.invite-dialog {
+  width: min(460px, calc(100% - 32px));
+  padding: 30px;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  color: inherit;
+  background: #fff;
+  box-shadow: 0 18px 80px #081d3340;
+}
+.invite-dialog::backdrop {
+  background: #081d3399;
+}
+.invite-dialog h2 {
+  font-size: 1.65rem;
+}
+.invite-close {
+  float: right;
+}
+.invite-dialog .secondary {
+  margin-top: 12px;
+}
+:root[data-theme="dark"] .invite-dialog {
+  background: #14283a;
+}
+:root[data-theme="dark"] .signup-link {
+  color: #62d5cf;
+}
+@media (max-width: 650px) {
+  .signup-layout .form-panel {
+    min-height: auto;
+  }
+  #invite-employee {
+    white-space: normal;
+  }
+}
