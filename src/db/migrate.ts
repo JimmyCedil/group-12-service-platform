@@ -10,11 +10,14 @@ import * as sessions from "./migrations/002_sessions.js";
 
 import * as jobInstructions from "./migrations/003_job_instructions.js";
 
+import * as workspaces from "./migrations/004_workspaces.js";
+
 const migrationProvider: MigrationProvider = {
   getMigrations: async () => ({
     "001_initial_schema": initialSchema,
     "002_sessions": sessions,
     "003_job_instructions": jobInstructions,
+    "004_workspaces": workspaces,
   }),
 };
 

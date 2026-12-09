@@ -106,7 +106,7 @@ function parseJobPayload(
 export function createAuthorizedJobsRouter(db: Kysely<Database>): Router {
   const router = Router();
   const visibleJobs = (user: Identity) => {
-    let query = db.selectFrom("job").selectAll("job");
+    let query = db.selectFrom("job").selectAll("job").where("job.workspace_id", "=", user.workspace_id);
     if (user.role === "technician")
       query = query.where(
         "job.job_id",
@@ -158,17 +158,20 @@ export function createAuthorizedJobsRouter(db: Kysely<Database>): Router {
     return res.json(job);
   });
   async function validateReferences(
+    workspaceId: number,
     customerId: number,
     serviceId: number,
     existingServiceId?: number,
   ): Promise<boolean> {
     const foundCustomer = await db
       .selectFrom("customer")
+      .where("workspace_id", "=", workspaceId)
       .select("customer_id")
       .where("customer_id", "=", customerId)
       .executeTakeFirst();
     const foundService = await db
       .selectFrom("service")
+      .where("workspace_id", "=", workspaceId)
       .select("service_id")
       .where("service_id", "=", serviceId)
       .where((eb) =>
@@ -190,7 +193,7 @@ export function createAuthorizedJobsRouter(db: Kysely<Database>): Router {
       return res.status(400).json({ error: parsed.error });
     }
     const { values } = parsed;
-    if (!(await validateReferences(values.customer_id, values.service_id))) {
+    if (!(await validateReferences(res.locals.user.workspace_id, values.customer_id, values.service_id))) {
       return res
         .status(400)
         .json({ error: "Choose an existing customer and active service" });
@@ -199,6 +202,7 @@ export function createAuthorizedJobsRouter(db: Kysely<Database>): Router {
       .insertInto("job")
       .values({
         ...values,
+        workspace_id: res.locals.user.workspace_id,
         status: "scheduled",
       })
       .returningAll()
@@ -213,6 +217,7 @@ export function createAuthorizedJobsRouter(db: Kysely<Database>): Router {
       .selectFrom("job")
       .select(["job_id", "service_id"])
       .where("job_id", "=", jobId)
+      .where("workspace_id", "=", res.locals.user.workspace_id)
       .executeTakeFirst();
     if (!existing) {
       return res.status(404).json({ error: "Job not found" });
@@ -224,6 +229,7 @@ export function createAuthorizedJobsRouter(db: Kysely<Database>): Router {
     const { values } = parsed;
     if (
       !(await validateReferences(
+        res.locals.user.workspace_id,
         values.customer_id,
         values.service_id,
         existing.service_id,
@@ -237,6 +243,7 @@ export function createAuthorizedJobsRouter(db: Kysely<Database>): Router {
       .updateTable("job")
       .set(values)
       .where("job_id", "=", jobId)
+      .where("workspace_id", "=", res.locals.user.workspace_id)
       .returningAll()
       .executeTakeFirst();
     if (!updated) {
@@ -248,6 +255,10 @@ export function createAuthorizedJobsRouter(db: Kysely<Database>): Router {
   // Owners can delete a job unless an invoice is attached.
   router.delete("/:id", ownerOnly, async (req, res) => {
     const jobId = Number(req.params.id);
+    const existing = await visibleJobs(res.locals.user)
+      .where("job.job_id", "=", jobId)
+      .executeTakeFirst();
+    if (!existing) return res.status(404).json({ error: "Job not found" });
     const invoice = await db
       .selectFrom("invoice")
       .select("invoice_id")
@@ -261,6 +272,7 @@ export function createAuthorizedJobsRouter(db: Kysely<Database>): Router {
     const deleted = await db
       .deleteFrom("job")
       .where("job_id", "=", jobId)
+      .where("workspace_id", "=", res.locals.user.workspace_id)
       .returning("job_id")
       .executeTakeFirst();
     if (!deleted) {
@@ -348,11 +360,16 @@ export function createAuthorizedJobsRouter(db: Kysely<Database>): Router {
     return res.json(job);
   });
   router.get("/:id/assignments", ownerOnly, async (req, res) => {
+    const job = await visibleJobs(res.locals.user)
+      .where("job.job_id", "=", Number(req.params.id))
+      .executeTakeFirst();
+    if (!job) return res.status(404).json({ error: "Job not found" });
     return res.json(
       await db
         .selectFrom("job_assignment")
         .selectAll()
         .where("job_id", "=", Number(req.params.id))
+        .where("workspace_id", "=", res.locals.user.workspace_id)
         .execute(),
     );
   });
@@ -373,6 +390,7 @@ export function createAuthorizedJobsRouter(db: Kysely<Database>): Router {
         .selectFrom("job")
         .select("job_id")
         .where("job_id", "=", Number(req.params.id))
+        .where("workspace_id", "=", res.locals.user.workspace_id)
         .forUpdate()
         .executeTakeFirst();
       if (!job) return 404;
@@ -380,6 +398,7 @@ export function createAuthorizedJobsRouter(db: Kysely<Database>): Router {
         const active = await trx
           .selectFrom("technician")
           .select("technician_id")
+          .where("workspace_id", "=", res.locals.user.workspace_id)
           .where("technician_id", "in", ids as number[])
           .where("is_active", "=", true)
           .execute();
@@ -395,6 +414,7 @@ export function createAuthorizedJobsRouter(db: Kysely<Database>): Router {
           .values(
             (ids as number[]).map((technician_id) => ({
               job_id: job.job_id,
+              workspace_id: res.locals.user.workspace_id,
               technician_id,
             })),
           )

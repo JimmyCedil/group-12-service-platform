@@ -44,7 +44,7 @@ export function createApp(db: Kysely<Database>): Express {
   );
   app.use("/jobs", signedIn, createAuthorizedJobsRouter(db));
   app.get("/services", signedIn, ownerOnly, async (_req, res) =>
-    res.json(await db.selectFrom("service").select(["service_id", "name", "description"]).where("is_active", "=", true).orderBy("name").execute()),
+    res.json(await db.selectFrom("service").where("workspace_id", "=", res.locals.user.workspace_id).select(["service_id", "name", "description"]).where("is_active", "=", true).orderBy("name").execute()),
   );
   app.post("/services", signedIn, ownerOnly, async (req, res) => {
     const body = req.body;
@@ -85,6 +85,7 @@ export function createApp(db: Kysely<Database>): Express {
     const service = await db
       .insertInto("service")
       .values({
+        workspace_id: res.locals.user.workspace_id,
         name: name.trim(),
         description: description.trim(),
         base_price: parsedPrice.toFixed(2),
@@ -96,7 +97,7 @@ export function createApp(db: Kysely<Database>): Express {
     return res.status(201).json(service);
   });
   app.get("/technicians", signedIn, ownerOnly, async (_req, res) =>
-    res.json(await db.selectFrom("technician").selectAll().execute()),
+    res.json(await db.selectFrom("technician").where("workspace_id", "=", res.locals.user.workspace_id).selectAll().execute()),
   );
   type NominatimRow = {
     lat?: string;

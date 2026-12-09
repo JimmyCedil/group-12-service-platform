@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>CrewLink · Create account</title>
+    <link rel="icon" href="/CrewLink.png" />
+    <link rel="stylesheet" href="/styles.css" />
+    <script defer src="/signup.js"></script>
+  </head>
+  <body>
+    <main class="login-layout signup-layout">
+      <section class="brand-panel signup-brand">
+        <a class="brand" href="/"><img class="brand-logo" src="/CrewLink.png" alt="" />CrewLink</a>
+        <div class="brand-copy">
+          <h1 id="signup-headline">Give your crew a place to work together.</h1>
+          <p id="signup-summary">Schedule jobs, assign your team, and keep up with the work in the field.</p>
+        </div>
+      </section>
+      <section class="form-panel">
+        <div class="login-card signup-card">
+          <a class="signup-back" href="/">← Back to sign in</a>
+          <h2 id="signup-title">Create your business account</h2>
+          <p id="signup-description" class="muted">Set up a private workspace for your business.</p>
+          <form id="signup-form" method="post">
+            <div id="business-fields" class="signup-fields">
+              <div>
+                <label for="business-name">Business name</label>
+                <input id="business-name" name="business_name" autocomplete="organization" maxlength="120" required />
+              </div>
+            </div>
+            <div id="employee-fields" class="signup-fields signup-employee" hidden>
+              <div>
+                <label for="first-name">First name</label>
+                <input id="first-name" name="first_name" autocomplete="given-name" maxlength="100" disabled required />
+              </div>
+              <div>
+                <label for="last-name">Last name</label>
+                <input id="last-name" name="last_name" autocomplete="family-name" maxlength="100" disabled required />
+              </div>
+              <div class="signup-full">
+                <label for="employee-phone">Phone number</label>
+                <input id="employee-phone" type="tel" name="phone" autocomplete="tel" maxlength="40" disabled required />
+              </div>
+            </div>
+            <div>
+              <label for="signup-email">Email address</label>
+              <input id="signup-email" name="email" type="email" autocomplete="username" maxlength="254" required />
+            </div>
+            <div>
+              <label for="signup-password">Password</label>
+              <input id="signup-password" name="password" type="password" autocomplete="new-password" minlength="12" maxlength="128" aria-describedby="password-hint" required />
+              <p id="password-hint" class="muted signup-hint">Use at least 12 characters.</p>
+            </div>
+            <p id="signup-error" class="error" role="alert" hidden></p>
+            <button id="signup-submit" class="primary" type="submit">Create workspace <span aria-hidden="true">→</span></button>
+          </form>
+          <div id="signup-finished" class="signup-finished" hidden>
+            <p role="status">Your account is ready.</p>
+            <a href="/">Continue to sign in →</a>
+          </div>
+        </div>
+      </section>
+    </main>
+  </body>
+</html>
