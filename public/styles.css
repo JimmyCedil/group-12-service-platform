@@ -592,56 +592,107 @@ td strong {
 .job-details-map-header h3 { margin: 0; font-size: 14px; }
 .job-map-frame { width: 100%; height: 340px; border: 0; border-radius: 8px; display: block; background: #e2e8f0; }
 @media (max-width: 900px) { .job-details-layout.has-map { grid-template-columns: 1fr; } }
+/* Graphite dark theme */
 :root[data-theme="dark"] {
   color-scheme: dark;
-  color: #e2e8f0;
-  background: #0b1623;
-  --navy: #0a1929;
-  --teal: #0ea5a8;
-  --border: #25364a;
+  color: #f5f5f5;
+  background: #181818;
+  --navy: #202020;
+  --teal: #102a43;
+  --border: #383838;
+  --surface: #242424;
+  --surface-raised: #292929;
+  --surface-input: #202020;
+  --text-primary: #f5f5f5;
+  --text-secondary: #a3a3a3;
+  --accent-hover: #0b2035;
 }
-:root[data-theme="dark"] body {
-  background: #0b1623;
-  color: #e2e8f0;
+:root[data-theme="dark"] body,
+:root[data-theme="dark"] .workspace {
+  background: #181818;
+  color: var(--text-primary);
+}
+:root[data-theme="dark"] .brand-panel,
+:root[data-theme="dark"] .sidebar,
+:root[data-theme="dark"] .topbar-brand {
+  background: #202020;
+  color: #f5f5f5;
+}
+:root[data-theme="dark"] .brand-mark {
+  border-color: #102a43;
+  color: #dce4ed;
+}
+:root[data-theme="dark"] .eyebrow,
+:root[data-theme="dark"] .section-label {
+  color: #dce4ed;
+}
+:root[data-theme="dark"] .brand-copy > p,
+:root[data-theme="dark"] .brand-footer {
+  color: #b5b5b5;
+}
+:root[data-theme="dark"] .preview-card {
+  background: #292929;
+  border-color: #404040;
+}
+:root[data-theme="dark"] .preview-icon {
+  background: #102a43;
+  color: #dce4ed;
+}
+:root[data-theme="dark"] .connection {
+  color: #43b581;
 }
 :root[data-theme="dark"] .form-panel {
-  background: #0f1d2c;
-  color: #e2e8f0;
+  background: #181818;
+  color: #f5f5f5;
 }
 :root[data-theme="dark"] .topbar,
 :root[data-theme="dark"] .topbar-bar {
-  background: #102030;
-  color: #e2e8f0;
-  border-bottom-color: #25364a;
+  background: #202020;
+  color: #f5f5f5;
+  border-bottom-color: #383838;
 }
 :root[data-theme="dark"] .topbar-user {
-  color: #cbd5e1;
+  color: #d4d4d4;
 }
 :root[data-theme="dark"] .role-badge,
 :root[data-theme="dark"] .live-badge {
-  background: #12363c;
-  color: #5eead4;
+  background: #102a43;
+  color: #dce4ed;
+}
+:root[data-theme="dark"] .nav-button {
+  color: #c5c5c5;
+}
+:root[data-theme="dark"] .nav-button:hover {
+  background: #303030;
+  color: #fff;
+}
+:root[data-theme="dark"] .nav-button.active {
+  background: #102a43;
+  color: #fff;
+}
+:root[data-theme="dark"] .sidebar-bottom {
+  color: #858585;
+}
+:root[data-theme="dark"] .content {
+  background: #181818;
 }
 :root[data-theme="dark"] .records,
 :root[data-theme="dark"] .job-panel,
-:root[data-theme="dark"] .address-suggestions {
-  background: #132334;
-  border-color: #25364a;
-  color: #e2e8f0;
-}
+:root[data-theme="dark"] .address-suggestions,
 :root[data-theme="dark"] .job-details-map {
-  background: #0d1926;
-  border-color: #25364a;
+  background: #242424;
+  border-color: #383838;
+  color: #f5f5f5;
 }
 :root[data-theme="dark"] .job-map-frame {
-  background: #192c40;
+  background: #292929;
 }
 :root[data-theme="dark"] th {
-  background: #192c40;
-  color: #cbd5e1;
+  background: #292929;
+  color: #bdbdbd;
 }
 :root[data-theme="dark"] td {
-  border-top-color: #223447;
+  border-top-color: #383838;
 }
 :root[data-theme="dark"] .muted,
 :root[data-theme="dark"] .filter-label,
@@ -649,31 +700,38 @@ td strong {
 :root[data-theme="dark"] .account-help,
 :root[data-theme="dark"] .secure-note,
 :root[data-theme="dark"] footer {
-  color: #94a3b8;
+  color: #a3a3a3;
 }
 :root[data-theme="dark"] .secure-note {
-  border-top-color: #25364a;
+  border-top-color: #383838;
 }
 :root[data-theme="dark"] .secondary,
 :root[data-theme="dark"] .filter-chip,
 :root[data-theme="dark"] .address-option {
-  background: #192c40;
-  border-color: #2c4157;
-  color: #e2e8f0;
+  background: #292929;
+  border-color: #414141;
+  color: #e5e5e5;
 }
 :root[data-theme="dark"] .secondary:hover,
 :root[data-theme="dark"] .filter-chip:hover,
 :root[data-theme="dark"] .address-option:hover,
 :root[data-theme="dark"] .address-option:focus {
-  background: #22384f;
+  background: #353535;
 }
 :root[data-theme="dark"] .address-option {
-  border-bottom-color: #25364a;
+  border-bottom-color: #383838;
 }
 :root[data-theme="dark"] .filter-chip.active {
-  background: var(--teal);
-  border-color: var(--teal);
+  background: #102a43;
+  border-color: #102a43;
   color: #fff;
+}
+:root[data-theme="dark"] .primary {
+  background: #102a43;
+  color: #fff;
+}
+:root[data-theme="dark"] .primary:hover {
+  background: #0b2035;
 }
 :root[data-theme="dark"] input,
 :root[data-theme="dark"] select,
@@ -681,32 +739,97 @@ td strong {
 :root[data-theme="dark"] .job-form-grid input,
 :root[data-theme="dark"] .job-form-grid select,
 :root[data-theme="dark"] .job-form-grid textarea {
-  background: #0d1926;
-  border-color: #2c4157;
-  color: #e2e8f0;
+  background: #202020;
+  border-color: #414141;
+  color: #f5f5f5;
+}
+:root[data-theme="dark"] input:focus,
+:root[data-theme="dark"] select:focus,
+:root[data-theme="dark"] textarea:focus {
+  outline-color: #53718b;
+}
+:root[data-theme="dark"] input::placeholder,
+:root[data-theme="dark"] textarea::placeholder {
+  color: #858585;
 }
 :root[data-theme="dark"] .job-assign-list {
-  background: #0d1926;
-  border-color: #25364a;
+  background: #202020;
+  border-color: #383838;
 }
 :root[data-theme="dark"] .assign-check:hover {
-  background: #1a2d42;
+  background: #303030;
 }
 :root[data-theme="dark"] .assign-section,
 :root[data-theme="dark"] .detail-actions {
-  border-top-color: #25364a;
+  border-top-color: #383838;
 }
 :root[data-theme="dark"] .text-button,
-:root[data-theme="dark"] .map-link {
-  color: #38d2cf;
+:root[data-theme="dark"] .map-link,
+:root[data-theme="dark"] .signup-link,
+:root[data-theme="dark"] .signup-back,
+:root[data-theme="dark"] .signup-finished a {
+  color: #dce4ed;
 }
-:root[data-theme="dark"] .assigned-techs {
-  color: #cbd5e1;
+:root[data-theme="dark"] .assigned-techs,
+:root[data-theme="dark"] .inline-check {
+  color: #d0d0d0;
 }
 :root[data-theme="dark"] .assigned-techs.unassigned {
-  color: #7c8ea3;
+  color: #929292;
 }
-:root[data-theme="dark"] .inline-check {
+:root[data-theme="dark"] .status {
+  background: #102a43;
+  color: #dce4ed;
+}
+:root[data-theme="dark"] .status.completed {
+  background: #19382b;
+  color: #79d9a8;
+}
+:root[data-theme="dark"] .status.in_progress {
+  background: #40331d;
+  color: #f0c36a;
+}
+:root[data-theme="dark"] .status.requested {
+  background: #353535;
+  color: #d0d0d0;
+}
+:root[data-theme="dark"] .draft-banner {
+  background: #202d28;
+  border-color: #365a49;
+  color: #d8f3e4;
+}
+:root[data-theme="dark"] .info-banner {
+  background: #22283a;
+  border-color: #424d75;
+  color: #d4dcff;
+}
+:root[data-theme="dark"] .inline-confirm {
+  background: #39301e;
+  border-color: #65512c;
+  color: #f4d995;
+}
+:root[data-theme="dark"] .inline-confirm.danger-box,
+:root[data-theme="dark"] .error,
+:root[data-theme="dark"] .danger {
+  background: #382326;
+  border-color: #704047;
+  color: #ffb8c0;
+}
+:root[data-theme="dark"] .danger:hover {
+  background: #482a30;
+}
+:root[data-theme="dark"] .row-confirm-text {
+  color: #f0c36a;
+}
+:root[data-theme="dark"] .invite-dialog {
+  background: #242424;
+  border-color: #414141;
+  color: #f5f5f5;
+}
+:root[data-theme="dark"] .signup-finished {
+  border-color: #383838;
+}
+.inline-check {
   color: #cbd5e1;
 }
 :root[data-theme="dark"] .status {
