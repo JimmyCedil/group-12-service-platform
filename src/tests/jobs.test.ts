@@ -569,4 +569,86 @@ describe("authorized jobs", () => {
       globalThis.fetch = originalFetch;
     }
   });
+
+  it("uses GOOGLE_MAPS_API_KEY for Places autocomplete and Geocoding verification when configured", async () => {
+    const originalFetch = globalThis.fetch;
+    const prevKey = process.env.GOOGLE_MAPS_API_KEY;
+    process.env.GOOGLE_MAPS_API_KEY = "test-google-key";
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url === "https://places.googleapis.com/v1/places:autocomplete") {
+        expect((init?.headers as Record<string, string>)["X-Goog-Api-Key"]).toBe("test-google-key");
+        return new Response(
+          JSON.stringify({
+            suggestions: [{ placePrediction: { placeId: "place_123" } }],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      if (url === "https://places.googleapis.com/v1/places/place_123") {
+        return new Response(
+          JSON.stringify({
+            formattedAddress: "1600 Pennsylvania Avenue NW, Washington, DC 20500, USA",
+            location: { latitude: 38.8977, longitude: -77.0365 },
+            addressComponents: [
+              { longText: "1600", shortText: "1600", types: ["street_number"] },
+              { longText: "Pennsylvania Avenue NW", shortText: "Pennsylvania Ave NW", types: ["route"] },
+              { longText: "Washington", shortText: "Washington", types: ["locality"] },
+              { longText: "District of Columbia", shortText: "DC", types: ["administrative_area_level_1"] },
+              { longText: "20500", shortText: "20500", types: ["postal_code"] },
+            ],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      if (url.startsWith("https://maps.googleapis.com/maps/api/geocode/json")) {
+        expect(url).toContain("key=test-google-key");
+        return new Response(
+          JSON.stringify({
+            status: "OK",
+            results: [
+              {
+                formatted_address: "1600 Pennsylvania Avenue NW, Washington, DC 20500, USA",
+                geometry: { location: { lat: 38.8977, lng: -77.0365 } },
+                address_components: [
+                  { long_name: "1600", short_name: "1600", types: ["street_number"] },
+                  { long_name: "Pennsylvania Avenue NW", short_name: "Pennsylvania Ave NW", types: ["route"] },
+                  { long_name: "Washington", short_name: "Washington", types: ["locality"] },
+                  { long_name: "District of Columbia", short_name: "DC", types: ["administrative_area_level_1"] },
+                  { long_name: "20500", short_name: "20500", types: ["postal_code"] },
+                ],
+              },
+            ],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      throw new Error("Unexpected fetch URL: " + url);
+    }) as typeof fetch;
+
+    try {
+      const suggestRes = await f.owner.get("/address-suggest?q=1600+Penn").expect(200);
+      expect(suggestRes.body).toEqual([
+        {
+          label: "1600 Pennsylvania Avenue NW, Washington, DC, 20500",
+          street: "1600 Pennsylvania Avenue NW",
+          city: "Washington",
+          state: "DC",
+          zip_code: "20500",
+        },
+      ]);
+
+      const verifyRes = await f.employee
+        .get("/address-verify?street=1600+Pennsylvania+Ave+NW&city=Washington&state=DC&zip_code=20500")
+        .expect(200);
+      expect(verifyRes.body).toEqual({
+        valid: true,
+        query: "1600 Pennsylvania Avenue NW, Washington, DC, 20500",
+      });
+    } finally {
+      globalThis.fetch = originalFetch;
+      if (prevKey === undefined) delete process.env.GOOGLE_MAPS_API_KEY;
+      else process.env.GOOGLE_MAPS_API_KEY = prevKey;
+    }
+  });
 });

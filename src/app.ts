@@ -21,6 +21,7 @@ import {
 
 export function createApp(db: Kysely<Database>): Express {
   const app = express();
+  app.set("trust proxy", 1);
   app.disable("x-powered-by");
   app.use((_req, res, next) => {
     res.set({
@@ -211,12 +212,315 @@ export function createApp(db: Kysely<Database>): Express {
     }
   }
 
-  async function searchGeocode(query: string, limit: number): Promise<NominatimRow[]> {
-    const [photonRows, nominatimRows] = await Promise.all([
+  type GoogleAddressComponent = {
+    long_name?: string;
+    short_name?: string;
+    longText?: string;
+    shortText?: string;
+    types?: string[];
+  };
+
+  function googleRowFromComponents(
+    components: GoogleAddressComponent[] | undefined,
+    formattedAddress: string | undefined,
+    lat: number | undefined,
+    lon: number | undefined,
+  ): NominatimRow | null {
+    if (!Array.isArray(components) || !components.length) return null;
+    const pick = (type: string, short = false): string | undefined => {
+      const match = components.find((c) => c.types?.includes(type));
+      if (!match) return undefined;
+      return short
+        ? match.shortText || match.short_name || match.longText || match.long_name
+        : match.longText || match.long_name || match.shortText || match.short_name;
+    };
+    const city =
+      pick("locality") ||
+      pick("sublocality") ||
+      pick("sublocality_level_1") ||
+      pick("postal_town") ||
+      pick("administrative_area_level_3");
+    return {
+      lat: Number.isFinite(lat) ? String(lat) : undefined,
+      lon: Number.isFinite(lon) ? String(lon) : undefined,
+      display_name: formattedAddress,
+      address: {
+        house_number: pick("street_number"),
+        road: pick("route"),
+        city,
+        state: pick("administrative_area_level_1", true),
+        postcode: pick("postal_code", true),
+      },
+    };
+  }
+
+  async function searchGoogleGeocode(
+    query: string,
+    limit: number,
+    apiKey: string,
+  ): Promise<NominatimRow[]> {
+    try {
+      const url = new URL("https://maps.googleapis.com/maps/api/geocode/json");
+      url.searchParams.set("address", query);
+      url.searchParams.set("components", "country:US");
+      url.searchParams.set("key", apiKey);
+      const upstream = await fetch(url, {
+        headers: { Accept: "application/json" },
+        signal: AbortSignal.timeout(4000),
+      });
+      if (!upstream.ok) return [];
+      const data = (await upstream.json()) as {
+        status?: string;
+        results?: Array<{
+          formatted_address?: string;
+          geometry?: { location?: { lat?: number; lng?: number } };
+          address_components?: GoogleAddressComponent[];
+        }>;
+      };
+      if (data.status !== "OK" || !Array.isArray(data.results)) return [];
+      return data.results
+        .slice(0, limit)
+        .map((r) =>
+          googleRowFromComponents(
+            r.address_components,
+            r.formatted_address,
+            r.geometry?.location?.lat,
+            r.geometry?.location?.lng,
+          ),
+        )
+        .filter((row): row is NominatimRow => row !== null);
+    } catch {
+      return [];
+    }
+  }
+
+  async function searchGooglePlacesNew(
+    query: string,
+    limit: number,
+    apiKey: string,
+  ): Promise<NominatimRow[]> {
+    try {
+      const acRes = await fetch(
+        "https://places.googleapis.com/v1/places:autocomplete",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-Goog-Api-Key": apiKey,
+            "X-Goog-FieldMask": "suggestions.placePrediction.placeId",
+          },
+          body: JSON.stringify({
+            input: query,
+            includedRegionCodes: ["us"],
+            languageCode: "en",
+          }),
+          signal: AbortSignal.timeout(4000),
+        },
+      );
+      if (!acRes.ok) return [];
+      const acData = (await acRes.json()) as {
+        suggestions?: Array<{ placePrediction?: { placeId?: string } }>;
+      };
+      const placeIds = (acData.suggestions ?? [])
+        .map((s) => s.placePrediction?.placeId)
+        .filter((id): id is string => typeof id === "string" && id.length > 0)
+        .slice(0, limit);
+      if (!placeIds.length) return [];
+
+      const rows = await Promise.all(
+        placeIds.map(async (placeId) => {
+          try {
+            const detailRes = await fetch(
+              `https://places.googleapis.com/v1/places/${encodeURIComponent(placeId)}`,
+              {
+                headers: {
+                  "X-Goog-Api-Key": apiKey,
+                  "X-Goog-FieldMask": "addressComponents,formattedAddress,location",
+                },
+                signal: AbortSignal.timeout(4000),
+              },
+            );
+            if (!detailRes.ok) return null;
+            const detail = (await detailRes.json()) as {
+              formattedAddress?: string;
+              location?: { latitude?: number; longitude?: number };
+              addressComponents?: GoogleAddressComponent[];
+            };
+            return googleRowFromComponents(
+              detail.addressComponents,
+              detail.formattedAddress,
+              detail.location?.latitude,
+              detail.location?.longitude,
+            );
+          } catch {
+            return null;
+          }
+        }),
+      );
+      return rows.filter((row): row is NominatimRow => row !== null);
+    } catch {
+      return [];
+    }
+  }
+
+  async function searchGoogleLegacyPlaces(
+    query: string,
+    limit: number,
+    apiKey: string,
+  ): Promise<NominatimRow[]> {
+    try {
+      const acUrl = new URL(
+        "https://maps.googleapis.com/maps/api/place/autocomplete/json",
+      );
+      acUrl.searchParams.set("input", query);
+      acUrl.searchParams.set("components", "country:us");
+      acUrl.searchParams.set("types", "address");
+      acUrl.searchParams.set("key", apiKey);
+      const acRes = await fetch(acUrl, {
+        headers: { Accept: "application/json" },
+        signal: AbortSignal.timeout(4000),
+      });
+      if (!acRes.ok) return [];
+      const acData = (await acRes.json()) as {
+        status?: string;
+        predictions?: Array<{ place_id?: string }>;
+      };
+      if (acData.status !== "OK" || !Array.isArray(acData.predictions)) return [];
+      const placeIds = acData.predictions
+        .map((p) => p.place_id)
+        .filter((id): id is string => typeof id === "string" && id.length > 0)
+        .slice(0, limit);
+      if (!placeIds.length) return [];
+
+      const rows = await Promise.all(
+        placeIds.map(async (placeId) => {
+          try {
+            const detailUrl = new URL(
+              "https://maps.googleapis.com/maps/api/place/details/json",
+            );
+            detailUrl.searchParams.set("place_id", placeId);
+            detailUrl.searchParams.set(
+              "fields",
+              "address_components,formatted_address,geometry",
+            );
+            detailUrl.searchParams.set("key", apiKey);
+            const detailRes = await fetch(detailUrl, {
+              headers: { Accept: "application/json" },
+              signal: AbortSignal.timeout(4000),
+            });
+            if (!detailRes.ok) return null;
+            const detailData = (await detailRes.json()) as {
+              status?: string;
+              result?: {
+                formatted_address?: string;
+                geometry?: { location?: { lat?: number; lng?: number } };
+                address_components?: GoogleAddressComponent[];
+              };
+            };
+            if (detailData.status !== "OK" || !detailData.result) return null;
+            return googleRowFromComponents(
+              detailData.result.address_components,
+              detailData.result.formatted_address,
+              detailData.result.geometry?.location?.lat,
+              detailData.result.geometry?.location?.lng,
+            );
+          } catch {
+            return null;
+          }
+        }),
+      );
+      return rows.filter((row): row is NominatimRow => row !== null);
+    } catch {
+      return [];
+    }
+  }
+
+  async function searchCensus(query: string): Promise<NominatimRow[]> {
+    try {
+      const url = new URL(
+        "https://geocoding.geo.census.gov/geocoder/locations/onelineaddress",
+      );
+      url.searchParams.set("address", query);
+      url.searchParams.set("benchmark", "Public_AR_Current");
+      url.searchParams.set("format", "json");
+      const upstream = await fetch(url, {
+        headers: { Accept: "application/json" },
+        signal: AbortSignal.timeout(4000),
+      });
+      if (!upstream.ok) return [];
+      const data = (await upstream.json()) as {
+        result?: {
+          addressMatches?: Array<{
+            matchedAddress?: string;
+            coordinates?: { x?: number; y?: number };
+            addressComponents?: Record<string, string | undefined>;
+          }>;
+        };
+      };
+      const matches = data.result?.addressMatches;
+      if (!Array.isArray(matches)) return [];
+      return matches.map((m) => {
+        const comp = m.addressComponents ?? {};
+        const road = [
+          comp.preDirection,
+          comp.preQualifier,
+          comp.preType,
+          comp.streetName,
+          comp.suffixType,
+          comp.suffixDirection,
+        ]
+          .filter(Boolean)
+          .join(" ")
+          .trim();
+        return {
+          lat: m.coordinates?.y !== undefined ? String(m.coordinates.y) : undefined,
+          lon: m.coordinates?.x !== undefined ? String(m.coordinates.x) : undefined,
+          display_name: m.matchedAddress,
+          address: {
+            house_number: comp.fromAddress,
+            road,
+            city: comp.city,
+            state: comp.state,
+            postcode: comp.zip,
+          },
+        };
+      });
+    } catch {
+      return [];
+    }
+  }
+
+  async function searchGeocode(
+    query: string,
+    limit: number,
+    options: { mode?: "suggest" | "verify" } = {},
+  ): Promise<NominatimRow[]> {
+    const apiKey = process.env.GOOGLE_MAPS_API_KEY?.trim();
+    if (apiKey) {
+      if (options.mode === "suggest") {
+        const placesNew = await searchGooglePlacesNew(query, limit, apiKey);
+        if (placesNew.length) return placesNew;
+        const [legacyPlaces, googleGeocode] = await Promise.all([
+          searchGoogleLegacyPlaces(query, limit, apiKey),
+          searchGoogleGeocode(query, limit, apiKey),
+        ]);
+        const googleRows = [...legacyPlaces, ...googleGeocode];
+        if (googleRows.length) return googleRows;
+      } else {
+        const googleRows = await searchGoogleGeocode(query, limit, apiKey);
+        if (googleRows.length) return googleRows;
+      }
+    }
+
+    const fallbackTasks: Promise<NominatimRow[]>[] = [
       searchPhoton(query, limit),
       searchNominatim(query, limit),
-    ]);
-    return [...photonRows, ...nominatimRows];
+    ];
+    if (options.mode === "verify") {
+      fallbackTasks.push(searchCensus(query));
+    }
+    const results = await Promise.all(fallbackTasks);
+    return results.flat();
   }
 
   const STREET_NOISE = new Set([
@@ -318,7 +622,7 @@ export function createApp(db: Kysely<Database>): Express {
       return res.json([]);
     }
     const typedHouseNum = rawQuery.match(/^(\d+[A-Za-z]?)\s+/)?.[1];
-    const rows = await searchGeocode(rawQuery, 6);
+    const rows = await searchGeocode(rawQuery, 6, { mode: "suggest" });
     const seen = new Set<string>();
     const suggestions = rows
       .map((row) => {
@@ -376,7 +680,7 @@ export function createApp(db: Kysely<Database>): Express {
 
     for (const candidateStreet of candidateStreets) {
       const query = [candidateStreet, city, state, zipCode].filter(Boolean).join(", ");
-      const rows = await searchGeocode(query, 4);
+      const rows = await searchGeocode(query, 4, { mode: "verify" });
       const matched = rows.find((row) =>
         isAccurateAddressMatch(row, candidateStreet, city, state, zipCode),
       );
