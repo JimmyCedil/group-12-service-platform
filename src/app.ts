@@ -6,8 +6,14 @@ import type { Database } from "./db/types.js";
 import { createPersistentCustomersRouter } from "./routes/persistentCustomers.js";
 import { createAuthorizedJobsRouter } from "./routes/authorizedJobs.js";
 import {
+  createAdministratorRouter,
+  createEmployeeRouter,
+} from "./routes/team.js";
+import {
   authentication,
   createAuthRouter,
+  ownerOrEmployee,
+  ownerOrAdministrator,
   ownerOnly,
   sameOrigin,
 } from "./auth/index.js";
@@ -32,6 +38,22 @@ export function createApp(db: Kysely<Database>): Express {
   app.use(sameOrigin);
   app.use("/auth", createAuthRouter(db));
   const signedIn = authentication(db);
+  app.use(["/employees", "/administrators"], (_req, res, next) => {
+    res.set("Cache-Control", "no-store");
+    next();
+  });
+  app.use(
+    "/employees",
+    signedIn,
+    ownerOrAdministrator,
+    createEmployeeRouter(db),
+  );
+  app.use(
+    "/administrators",
+    signedIn,
+    ownerOnly,
+    createAdministratorRouter(db),
+  );
   app.use(["/customers", "/jobs", "/technicians", "/services", "/address-suggest", "/address-verify"], (_req, res, next) => {
     res.set("Cache-Control", "no-store");
     next();
@@ -42,7 +64,12 @@ export function createApp(db: Kysely<Database>): Express {
     ownerOnly,
     createPersistentCustomersRouter(db),
   );
-  app.use("/jobs", signedIn, createAuthorizedJobsRouter(db));
+  app.use(
+    "/jobs",
+    signedIn,
+    ownerOrEmployee,
+    createAuthorizedJobsRouter(db),
+  );
   app.get("/services", signedIn, ownerOnly, async (_req, res) =>
     res.json(await db.selectFrom("service").where("workspace_id", "=", res.locals.user.workspace_id).select(["service_id", "name", "description"]).where("is_active", "=", true).orderBy("name").execute()),
   );

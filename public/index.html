@@ -76,8 +76,8 @@
           </p>
           <p class="muted">Joining a crew? Ask your owner for an invite link.</p>
           <div class="secure-note">
-            <span aria-hidden="true">◇</span> Secure access for owners and
-            employees
+            <span aria-hidden="true">◇</span> Secure access for owners,
+            administrators, and employees
           </div>
         </div>
         <footer>CrewLink · Service management, connected.</footer>
@@ -115,6 +115,9 @@
             ><button id="customers-nav" class="nav-button" hidden>
               ♙ Customers
             </button>
+          <button id="employees-nav" class="nav-button" hidden>
+            ♙ Team
+          </button>
           </nav>
           <div class="sidebar-bottom">YOUR CREW. CONNECTED.</div>
         </aside>
@@ -130,6 +133,8 @@
           </div>
           <button id="new-job" class="primary" type="button" hidden>Create job</button>
           <button id="new-customer" class="primary" type="button" hidden>Add customer</button>
+          <button id="new-employee" class="primary" type="button" hidden>Add employee</button>
+          <button id="new-administrator" class="primary" type="button" hidden>Add administrator</button>
           <div id="jobs-filter-bar" class="jobs-filter-bar" hidden>
             <span class="filter-label">Filter:</span>
             <div class="filter-options" role="group" aria-label="Filter jobs by status">
@@ -243,6 +248,33 @@
               </div>
               <p id="service-error" class="error" role="alert" hidden></p>
               <div class="job-actions"><button id="save-service" class="primary" type="submit">Save service</button><button id="cancel-service" class="secondary" type="button">Cancel</button></div>
+            </form>
+          </section>
+          <section id="employee-editor" class="job-panel" aria-labelledby="employee-form-title" hidden>
+            <h2 id="employee-form-title">Create an employee account</h2>
+            <p class="muted">Employees can use these credentials to sign in and view their assigned jobs.</p>
+            <form id="employee-form">
+              <div class="job-form-grid">
+                <div><label for="employee-first-name">First name</label><input id="employee-first-name" name="first_name" required maxlength="200" /></div>
+                <div><label for="employee-last-name">Last name</label><input id="employee-last-name" name="last_name" required maxlength="200" /></div>
+                <div><label for="employee-email">Email address</label><input id="employee-email" name="email" type="email" required maxlength="254" /></div>
+                <div><label for="employee-phone">Phone</label><input id="employee-phone" name="phone" type="tel" required maxlength="30" /></div>
+                <div class="full-width"><label for="employee-password">Initial password (at least 12 characters)</label><input id="employee-password" name="password" type="password" autocomplete="new-password" required minlength="12" maxlength="1024" /></div>
+              </div>
+              <p id="employee-error" class="error" role="alert" hidden></p>
+              <div class="job-actions"><button id="save-employee" class="primary" type="submit">Create employee</button><button id="cancel-employee" class="secondary" type="button">Cancel</button></div>
+            </form>
+          </section>
+          <section id="administrator-editor" class="job-panel" aria-labelledby="administrator-form-title" hidden>
+            <h2 id="administrator-form-title">Create an administrator login</h2>
+            <p class="muted">Administrators can create and deactivate employee accounts, but cannot access owner-only business data.</p>
+            <form id="administrator-form">
+              <div class="job-form-grid">
+                <div><label for="administrator-email">Email address</label><input id="administrator-email" name="email" type="email" required maxlength="254" /></div>
+                <div><label for="administrator-password">Initial password (at least 12 characters)</label><input id="administrator-password" name="password" type="password" autocomplete="new-password" required minlength="12" maxlength="1024" /></div>
+              </div>
+              <p id="administrator-error" class="error" role="alert" hidden></p>
+              <div class="job-actions"><button id="save-administrator" class="primary" type="submit">Create administrator</button><button id="cancel-administrator" class="secondary" type="button">Cancel</button></div>
             </form>
           </section>
           <section id="job-details" class="job-panel" aria-label="Job details" tabindex="-1" hidden></section>

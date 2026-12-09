@@ -41,7 +41,7 @@ export interface UserTable {
   user_id: Generated<number>;
   email: string;
   password_hash: string;
-  role: "owner" | "technician";
+  role: "owner" | "administrator" | "technician";
   created_at: DefaultTimestamp;
 }
 

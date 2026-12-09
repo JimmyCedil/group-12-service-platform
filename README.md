@@ -21,6 +21,10 @@ an owner/employee login screen and a small role-aware workspace, served from
   customer access remains owner-only.
 - Business owners can sign up for a private workspace and invite employees.
 - Photo uploads, password reset, and invoice UI are not implemented.
+- Owners can create administrator logins and manage employee accounts from the
+  Team page. Administrators can create and deactivate employee accounts only;
+  they cannot access owner-only business data. Deactivated employee accounts
+  cannot sign in, and their job history is preserved.
 
 ## Tools
 
@@ -99,6 +103,8 @@ On the first run, a successful migration reports:
 ```text
 001_initial_schema: Success
 002_sessions: Success
+003_job_instructions: Success
+004_administrator_role: Success
 ```
 
 ### 6. Start the development server
@@ -186,6 +192,10 @@ Open http://localhost:3000 and sign in as `owner@crewlink.test` or
 The seed runs in a transaction, never resets existing accounts, and refuses
 production mode. There are no hardcoded default passwords. An employee must
 have a linked, active technician record. No public sign-up endpoint is exposed.
+Owners can create administrator logins from the Team page; administrators can
+then sign in through the same login screen and manage employee accounts. Share
+initial passwords securely. Deactivation revokes active sessions without
+deleting the employee's job history.
 
 The workspace uses HTML/CSS/JavaScript because this repository has no frontend
 framework yet. It follows the navy/teal CrewLink reference, supports mobile
