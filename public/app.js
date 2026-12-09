@@ -1276,10 +1276,10 @@
     if (!banner) return;
     if (role === "owner") {
       banner.textContent =
-        "You are signed in as an Owner. You have full access to Dashboard, Jobs, Customers, Services, Team, Employee Invites, and Account settings.";
+        "You are signed in as an Owner. You have full access to Dashboard, Jobs, Customers, Services, Employees, Employee Invites, and Account settings.";
     } else if (role === "administrator") {
       banner.textContent =
-        "You are signed in as an Administrator. You can create and deactivate employee accounts on the Team page and manage your own Account settings.";
+        "You are signed in as an Administrator. You can create and deactivate employee accounts on the Employees page and manage your own Account settings.";
     } else {
       banner.textContent =
         "You are signed in as an Employee. Use Dashboard and My Jobs to view assigned work, open directions, and update job progress.";
@@ -1334,7 +1334,7 @@
         : page === "customers"
           ? "Customers"
           : page === "employees"
-            ? "Team"
+            ? "Employees"
             : page === "account"
               ? "Account"
               : page === "help"
