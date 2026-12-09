@@ -540,7 +540,7 @@ td strong {
 
 
 /* Scheduling workspace */
-#new-job, #new-customer { width: auto; margin-bottom: 20px; margin-right: 10px; }
+#new-job, #new-customer, #new-employee, #new-administrator { width: auto; margin-bottom: 20px; margin-right: 10px; }
 .jobs-filter-bar { display: flex; align-items: center; gap: 12px; margin-bottom: 20px; flex-wrap: wrap; }
 .filter-label { font-size: 13px; font-weight: 650; color: #5e6d80; }
 .filter-options { display: flex; gap: 8px; flex-wrap: wrap; }

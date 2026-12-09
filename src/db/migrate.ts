@@ -9,6 +9,7 @@ import type { Database } from "./types.js";
 import * as sessions from "./migrations/002_sessions.js";
 
 import * as jobInstructions from "./migrations/003_job_instructions.js";
+import * as administratorRole from "./migrations/005_administrator_role.js";
 
 import * as workspaces from "./migrations/004_workspaces.js";
 
@@ -18,6 +19,7 @@ const migrationProvider: MigrationProvider = {
     "002_sessions": sessions,
     "003_job_instructions": jobInstructions,
     "004_workspaces": workspaces,
+    "005_administrator_role": administratorRole,
   }),
 };
 

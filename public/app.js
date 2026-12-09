@@ -438,6 +438,8 @@
     $("job-details").hidden = true;
     $("customer-editor").hidden = true;
     $("service-editor").hidden = true;
+    $("employee-editor").hidden = true;
+    $("administrator-editor").hidden = true;
     $("job-form").reset();
     $("invite-dialog").close();
     $("workspace-view").hidden = true;
@@ -500,14 +502,21 @@
     $("login-view").hidden = true;
     $("workspace-view").hidden = false;
     $("user-email").textContent = user.email;
-    $("role-label").textContent = user.role === "owner" ? "Owner" : "Employee";
+    $("role-label").textContent =
+      user.role === "owner"
+        ? "Owner"
+        : user.role === "administrator"
+          ? "Administrator"
+          : "Employee";
     $("customers-nav").hidden = user.role !== "owner";
     $("invite-employee").hidden = user.role !== "owner";
+    $("employees-nav").hidden = user.role === "technician";
+    $("jobs-nav").hidden = user.role === "administrator";
     $("jobs-nav-label").textContent =
       user.role === "owner" ? "Jobs" : "My Jobs";
     updateSidebarVisibility();
     document.title = "CrewLink · Workspace";
-    loadPage("jobs");
+    loadPage(user.role === "administrator" ? "employees" : "jobs");
   }
 
   function node(tag, text, className) {
@@ -745,34 +754,122 @@
     $("records").replaceChildren(table);
   }
 
+  function renderTeamTable(employees) {
+    if (!employees.length) {
+      $("records").replaceChildren(
+        node("div", "No employee accounts yet.", "empty"),
+      );
+      return;
+    }
+    const table = node("table");
+    table.append(node("caption", "Employee accounts", "visually-hidden"));
+    const head = node("thead");
+    const header = node("tr");
+    ["Employee", "Email", "Phone", "Access", ""].forEach((label) => {
+      const th = node("th", label);
+      th.scope = "col";
+      header.append(th);
+    });
+    head.append(header);
+    table.append(head);
+    const body = node("tbody");
+    employees.forEach((employee) => {
+      const row = node("tr");
+      row.append(
+        node("td", employee.first_name + " " + employee.last_name),
+        node("td", employee.email),
+        node("td", employee.phone),
+        node("td", employee.is_active ? "Active" : "Deactivated"),
+      );
+      const actionCell = node("td");
+      const action = node(
+        "button",
+        employee.is_active ? "Deactivate" : "Deactivated",
+        "secondary",
+      );
+      action.type = "button";
+      action.disabled = !employee.is_active;
+      action.setAttribute(
+        "aria-label",
+        "Deactivate " + employee.first_name + " " + employee.last_name,
+      );
+      action.addEventListener("click", async () => {
+        if (
+          !confirm(
+            "Deactivate " +
+              employee.first_name +
+              " " +
+              employee.last_name +
+              "? They will no longer be able to sign in.",
+          )
+        )
+          return;
+        action.disabled = true;
+        try {
+          await api("/employees/" + employee.technician_id, {
+            method: "DELETE",
+            body: "{}",
+          });
+          await loadPage("employees");
+        } catch (error) {
+          $("workspace-message").textContent = error.message;
+          action.disabled = false;
+        }
+      });
+      actionCell.append(action);
+      row.append(actionCell);
+      body.append(row);
+    });
+    table.append(body);
+    $("records").replaceChildren(table);
+  }
+
   async function loadPage(page) {
     currentPage = page;
     $("job-editor").hidden = true;
     $("job-details").hidden = true;
     $("customer-editor").hidden = true;
     $("service-editor").hidden = true;
+    $("employee-editor").hidden = true;
+    $("administrator-editor").hidden = true;
     $("jobs-filter-bar").hidden = page !== "jobs";
     $("new-job").hidden = page !== "jobs" || currentUser?.role !== "owner";
     $("new-customer").hidden =
       page !== "customers" || currentUser?.role !== "owner";
+    $("new-employee").hidden =
+      page !== "employees" ||
+      !["owner", "administrator"].includes(currentUser?.role);
+    $("new-administrator").hidden =
+      page !== "employees" || currentUser?.role !== "owner";
     const generation = ++viewGeneration;
     const isOwner = currentUser?.role === "owner";
     $("page-title").textContent =
-      page === "customers" ? "Customers" : isOwner ? "Jobs" : "My Jobs";
+      page === "customers"
+        ? "Customers"
+        : page === "employees"
+          ? "Team"
+          : isOwner
+            ? "Jobs"
+            : "My Jobs";
     $("page-subtitle").textContent =
       page === "customers"
         ? "Your customer directory, all in one place."
+        : page === "employees"
+          ? "Create employee accounts and manage access to your team."
         : isOwner
           ? "An overview of the work your crew has on the go."
           : "Your assigned work. Start a job or mark it complete.";
     $("jobs-nav").classList.toggle("active", page === "jobs");
     $("customers-nav").classList.toggle("active", page === "customers");
+    $("employees-nav").classList.toggle("active", page === "employees");
     $("records").replaceChildren();
     $("workspace-message").textContent = "Loading…";
     updateDraftBanner();
     try {
       let records;
-      if (page === "jobs") {
+      if (page === "employees") {
+        records = await api("/employees");
+      } else if (page === "jobs") {
         if (isOwner) {
           const [jobRows, customerRows, techRows] = await Promise.all([
             api("/jobs"),
@@ -837,7 +934,8 @@
       if (generation !== viewGeneration || currentPage !== page || !currentUser)
         return;
       $("workspace-message").textContent = "";
-      renderRecordsTable(records, page, isOwner);
+      if (page === "employees") renderTeamTable(records);
+      else renderRecordsTable(records, page, isOwner);
       updateDraftBanner();
     } catch (error) {
       $("workspace-message").textContent = error.message;
@@ -1773,6 +1871,83 @@
     }
   });
 
+  $("new-employee").addEventListener("click", () => {
+    $("employee-form").reset();
+    $("employee-error").hidden = true;
+    $("employee-error").textContent = "";
+    $("employee-editor").hidden = false;
+    $("administrator-editor").hidden = true;
+    $("employee-first-name").focus();
+  });
+  $("cancel-employee").addEventListener("click", () => {
+    $("employee-editor").hidden = true;
+    $("new-employee").focus();
+  });
+  $("employee-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const generation = viewGeneration;
+    const data = Object.fromEntries(new FormData($("employee-form")));
+    for (const key of Object.keys(data))
+      if (key !== "password") data[key] = data[key].trim();
+    $("save-employee").disabled = true;
+    $("employee-error").hidden = true;
+    try {
+      await api("/employees", {
+        method: "POST",
+        body: JSON.stringify(data),
+      });
+      if (generation !== viewGeneration || !currentUser) return;
+      $("employee-form").reset();
+      $("employee-editor").hidden = true;
+      await loadPage("employees");
+      $("workspace-message").textContent = "Employee account created.";
+    } catch (error) {
+      if (generation === viewGeneration) {
+        $("employee-error").textContent = error.message;
+        $("employee-error").hidden = false;
+      }
+    } finally {
+      $("save-employee").disabled = false;
+    }
+  });
+  $("new-administrator").addEventListener("click", () => {
+    $("administrator-form").reset();
+    $("administrator-error").hidden = true;
+    $("administrator-error").textContent = "";
+    $("administrator-editor").hidden = false;
+    $("employee-editor").hidden = true;
+    $("administrator-email").focus();
+  });
+  $("cancel-administrator").addEventListener("click", () => {
+    $("administrator-editor").hidden = true;
+    $("new-administrator").focus();
+  });
+  $("administrator-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const generation = viewGeneration;
+    const data = Object.fromEntries(new FormData($("administrator-form")));
+    for (const key of Object.keys(data))
+      if (key !== "password") data[key] = data[key].trim();
+    $("save-administrator").disabled = true;
+    $("administrator-error").hidden = true;
+    try {
+      await api("/administrators", {
+        method: "POST",
+        body: JSON.stringify(data),
+      });
+      if (generation !== viewGeneration || !currentUser) return;
+      $("administrator-form").reset();
+      $("administrator-editor").hidden = true;
+      $("workspace-message").textContent = "Administrator login created.";
+    } catch (error) {
+      if (generation === viewGeneration) {
+        $("administrator-error").textContent = error.message;
+        $("administrator-error").hidden = false;
+      }
+    } finally {
+      $("save-administrator").disabled = false;
+    }
+  });
   $("toggle-password").addEventListener("click", () => {
     const visible = $("password").type === "password";
     $("password").type = visible ? "text" : "password";
@@ -1929,6 +2104,9 @@
 
   applyTheme(loadSavedTheme());
 
+  $("jobs-nav").addEventListener("click", () => loadPage("jobs"));
+  $("customers-nav").addEventListener("click", () => loadPage("customers"));
+  $("employees-nav").addEventListener("click", () => loadPage("employees"));
   api("/auth/me")
     .then((result) => showWorkspace(result.user))
     .catch(() => showLogin());

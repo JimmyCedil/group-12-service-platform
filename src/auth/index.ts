@@ -9,7 +9,7 @@ export type Identity = {
   user_id: number;
   workspace_id: number;
   email: string;
-  role: "owner" | "technician";
+  role: "owner" | "administrator" | "technician";
 };
 declare global {
   // Express exposes response locals through declaration merging.
@@ -93,6 +93,23 @@ export function authentication(db: Kysely<Database>): RequestHandler {
 export const ownerOnly: RequestHandler = (_req, res, next) => {
   if (res.locals.user.role !== "owner") {
     res.status(403).json({ error: "Owner access required" });
+    return;
+  }
+  next();
+};
+export const ownerOrAdministrator: RequestHandler = (_req, res, next) => {
+  if (
+    res.locals.user.role !== "owner" &&
+    res.locals.user.role !== "administrator"
+  ) {
+    res.status(403).json({ error: "Owner or administrator access required" });
+    return;
+  }
+  next();
+};
+export const ownerOrEmployee: RequestHandler = (_req, res, next) => {
+  if (res.locals.user.role === "administrator") {
+    res.status(403).json({ error: "Owner or employee access required" });
     return;
   }
   next();
