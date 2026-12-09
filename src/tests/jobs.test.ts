@@ -480,4 +480,64 @@ describe("authorized jobs", () => {
     const missing = await f.employee.get("/address-verify?street=12+Main+St").expect(200);
     expect(missing.body).toEqual({ valid: false });
   });
+
+  it("normalizes US address suggestions, preserves typed house numbers, and falls back when Nominatim fails", async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes("nominatim.openstreetmap.org")) {
+        return new Response("Rate limited", { status: 429 });
+      }
+      if (url.includes("photon.komoot.io")) {
+        expect(url).toContain("bbox=");
+        return new Response(
+          JSON.stringify({
+            features: [
+              {
+                geometry: { coordinates: [2.35, 48.85] },
+                properties: { countrycode: "FR", street: "Rue Principale", city: "Paris" },
+              },
+              {
+                geometry: { coordinates: [-71.05, 42.36] },
+                properties: {
+                  countrycode: "US",
+                  street: "Main Street",
+                  city: "Boston",
+                  state: "Massachusetts",
+                  postcode: "02108",
+                },
+              },
+              {
+                geometry: { coordinates: [-71.05, 42.36] },
+                properties: {
+                  countrycode: "US",
+                  street: "Main Street",
+                  city: "Boston",
+                  state: "Massachusetts",
+                  postcode: "02108",
+                },
+              },
+            ],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      throw new Error("Unexpected fetch URL: " + url);
+    }) as typeof fetch;
+
+    try {
+      const res = await f.owner.get("/address-suggest?q=123+Main+St").expect(200);
+      expect(res.body).toEqual([
+        {
+          label: "123 Main Street, Boston, MA, 02108",
+          street: "123 Main Street",
+          city: "Boston",
+          state: "MA",
+          zip_code: "02108",
+        },
+      ]);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
 });

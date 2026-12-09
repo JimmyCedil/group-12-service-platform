@@ -254,10 +254,23 @@
   }) {
     let timerId = null;
     let requestCounter = 0;
+    let currentItems = [];
+    let activeIndex = -1;
 
     function hideList() {
       listEl.hidden = true;
       listEl.replaceChildren();
+      currentItems = [];
+      activeIndex = -1;
+    }
+
+    function updateActiveOption() {
+      const options = listEl.querySelectorAll(".address-option");
+      options.forEach((opt, idx) => {
+        const isActive = idx === activeIndex;
+        opt.classList.toggle("active", isActive);
+        opt.setAttribute("aria-selected", String(isActive));
+      });
     }
 
     function applySuggestion(item) {
@@ -295,12 +308,15 @@
         hideList();
         return;
       }
+      currentItems = items;
+      activeIndex = -1;
       listEl.replaceChildren();
       items.forEach((item) => {
         const option = document.createElement("button");
         option.type = "button";
         option.className = "address-option";
         option.setAttribute("role", "option");
+        option.setAttribute("aria-selected", "false");
         option.textContent = item.label;
         option.addEventListener("mousedown", (event) => {
           event.preventDefault();
@@ -325,13 +341,22 @@
       }
       const myReq = ++requestCounter;
       timerId = window.setTimeout(async () => {
-        const fullQuery = [q, cityInput.value.trim(), stateInput.value.trim()]
-          .filter(Boolean)
-          .join(", ");
+        const city = cityInput.value.trim();
+        const state = stateInput.value.trim();
+        const fullQuery = [q, city, state].filter(Boolean).join(", ");
         try {
-          const remoteItems = await api(
+          let remoteItems = await api(
             "/address-suggest?q=" + encodeURIComponent(fullQuery),
           );
+          if (
+            myReq === requestCounter &&
+            (!remoteItems || !remoteItems.length) &&
+            fullQuery !== q
+          ) {
+            remoteItems = await api(
+              "/address-suggest?q=" + encodeURIComponent(q),
+            );
+          }
           if (myReq !== requestCounter || document.activeElement !== streetInput) return;
           const seen = new Set(localItems.map((i) => i.label.toLowerCase()));
           const merged = [...localItems];
@@ -345,11 +370,29 @@
         } catch {
           if (myReq === requestCounter && !localItems.length) hideList();
         }
-      }, 300);
+      }, 280);
     });
 
     streetInput.addEventListener("keydown", (event) => {
-      if (event.key === "Escape") hideList();
+      if (listEl.hidden || !currentItems.length) {
+        if (event.key === "Escape") hideList();
+        return;
+      }
+      if (event.key === "ArrowDown") {
+        event.preventDefault();
+        activeIndex = (activeIndex + 1) % currentItems.length;
+        updateActiveOption();
+      } else if (event.key === "ArrowUp") {
+        event.preventDefault();
+        activeIndex =
+          activeIndex <= 0 ? currentItems.length - 1 : activeIndex - 1;
+        updateActiveOption();
+      } else if (event.key === "Enter" && activeIndex >= 0) {
+        event.preventDefault();
+        applySuggestion(currentItems[activeIndex]);
+      } else if (event.key === "Escape") {
+        hideList();
+      }
     });
 
     streetInput.addEventListener("blur", () => {

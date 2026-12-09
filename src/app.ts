@@ -145,10 +145,12 @@ export function createApp(db: Kysely<Database>): Express {
       url.searchParams.set("q", query);
       const upstream = await fetch(url, {
         headers: {
-          "User-Agent": "CrewLinkServicePlatform/1.0",
+          "User-Agent":
+            "CrewLinkServicePlatform/1.0 (+https://github.com/JimmyCedil/group-12-service-platform)",
           Accept: "application/json",
+          "Accept-Language": "en-US,en;q=0.9",
         },
-        signal: AbortSignal.timeout(2500),
+        signal: AbortSignal.timeout(4000),
       });
       if (!upstream.ok) return [];
       const rows = (await upstream.json()) as NominatimRow[];
@@ -162,10 +164,13 @@ export function createApp(db: Kysely<Database>): Express {
     try {
       const url = new URL("https://photon.komoot.io/api/");
       url.searchParams.set("q", query);
-      url.searchParams.set("limit", String(limit));
+      url.searchParams.set("lang", "en");
+      // Restrict to US bounding box so global matches don't crowd out US results.
+      url.searchParams.set("bbox", "-179.15,18.91,-66.95,71.44");
+      url.searchParams.set("limit", String(Math.max(limit * 3, 15)));
       const upstream = await fetch(url, {
         headers: { Accept: "application/json" },
-        signal: AbortSignal.timeout(2500),
+        signal: AbortSignal.timeout(4000),
       });
       if (!upstream.ok) return [];
       const data = (await upstream.json()) as {
@@ -177,6 +182,7 @@ export function createApp(db: Kysely<Database>): Express {
       if (!Array.isArray(data.features)) return [];
       return data.features
         .filter((f) => (f.properties?.countrycode ?? "").toUpperCase() === "US")
+        .slice(0, limit)
         .map((f) => {
           const props = f.properties ?? {};
           const coords = f.geometry?.coordinates;
@@ -189,7 +195,12 @@ export function createApp(db: Kysely<Database>): Express {
             address: {
               house_number: props.housenumber,
               road: props.street || props.name,
-              city: props.city || props.town || props.village,
+              city:
+                props.city ||
+                props.town ||
+                props.village ||
+                props.locality ||
+                props.county,
               state: props.state,
               postcode: props.postcode,
             },
@@ -201,9 +212,11 @@ export function createApp(db: Kysely<Database>): Express {
   }
 
   async function searchGeocode(query: string, limit: number): Promise<NominatimRow[]> {
-    const primary = await searchNominatim(query, limit);
-    if (primary.length) return primary;
-    return searchPhoton(query, limit);
+    const [photonRows, nominatimRows] = await Promise.all([
+      searchPhoton(query, limit),
+      searchNominatim(query, limit),
+    ]);
+    return [...photonRows, ...nominatimRows];
   }
 
   const STREET_NOISE = new Set([
@@ -304,14 +317,15 @@ export function createApp(db: Kysely<Database>): Express {
     if (rawQuery.length < 3 || rawQuery.length > 200) {
       return res.json([]);
     }
+    const typedHouseNum = rawQuery.match(/^(\d+[A-Za-z]?)\s+/)?.[1];
     const rows = await searchGeocode(rawQuery, 6);
+    const seen = new Set<string>();
     const suggestions = rows
       .map((row) => {
         const addr = row.address ?? {};
-        const street = [addr.house_number, addr.road]
-          .filter(Boolean)
-          .join(" ")
-          .trim();
+        const road = (addr.road || addr.pedestrian || addr.residential || "").trim();
+        const houseNum = (addr.house_number || "").trim() || (road ? typedHouseNum || "" : "");
+        const street = [houseNum, road].filter(Boolean).join(" ").trim();
         const city = (
           addr.city ||
           addr.town ||
@@ -324,12 +338,23 @@ export function createApp(db: Kysely<Database>): Express {
         const state =
           isoState && isoState.startsWith("US-")
             ? isoState.slice(3)
-            : (addr.state ?? "").trim();
+            : addr.state
+              ? normalizeStateAbbr(addr.state)
+              : "";
         const zip_code = (addr.postcode ?? "").split("-")[0].trim();
-        const label = [street, city, state, zip_code].filter(Boolean).join(", ") || (row.display_name ?? "");
+        const label =
+          [street, city, state, zip_code].filter(Boolean).join(", ") ||
+          (row.display_name ?? "");
         return { label, street, city, state, zip_code };
       })
-      .filter((item) => item.label && (item.street || item.city));
+      .filter((item) => {
+        if (!item.label || (!item.street && !item.city)) return false;
+        const key = item.label.toLowerCase();
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      })
+      .slice(0, 6);
     return res.json(suggestions);
   });
 
