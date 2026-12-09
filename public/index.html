@@ -110,14 +110,24 @@
       <div class="workspace-body">
         <aside id="workspace-sidebar" class="sidebar">
           <nav aria-label="Main navigation">
-            <button id="jobs-nav" class="nav-button active">
-              ▤ <span id="jobs-nav-label">Jobs</span></button
-            ><button id="customers-nav" class="nav-button" hidden>
+            <button id="dashboard-nav" class="nav-button active" type="button">
+              ◫ <span id="dashboard-nav-label">Dashboard</span>
+            </button>
+            <button id="jobs-nav" class="nav-button" type="button">
+              ▤ <span id="jobs-nav-label">Jobs</span>
+            </button>
+            <button id="customers-nav" class="nav-button" type="button" hidden>
               ♙ Customers
             </button>
-          <button id="employees-nav" class="nav-button" hidden>
-            ♙ Team
-          </button>
+            <button id="employees-nav" class="nav-button" type="button" hidden>
+              ♙ Team
+            </button>
+            <button id="account-nav" class="nav-button" type="button">
+              ⚙ Account
+            </button>
+            <button id="help-nav" class="nav-button" type="button">
+              ? Help
+            </button>
           </nav>
           <div class="sidebar-bottom">YOUR CREW. CONNECTED.</div>
         </aside>
@@ -139,10 +149,20 @@
             <span class="filter-label">Filter:</span>
             <div class="filter-options" role="group" aria-label="Filter jobs by status">
               <button type="button" class="filter-chip active" data-status="all">All</button>
-              <button type="button" class="filter-chip" data-status="scheduled">Scheduled</button>
+              <button type="button" class="filter-chip" data-status="overdue">Overdue</button>
               <button type="button" class="filter-chip" data-status="in_progress">In progress</button>
-              <button type="button" class="filter-chip" data-status="completed">Completed</button>
+              <button type="button" class="filter-chip" data-status="scheduled">Scheduled</button>
               <button type="button" class="filter-chip" data-status="requested">Requested</button>
+              <button type="button" class="filter-chip" data-status="completed">Completed</button>
+            </div>
+            <div class="sort-control">
+              <label for="jobs-sort" class="filter-label">Sort:</label>
+              <select id="jobs-sort" class="sort-select" aria-label="Sort jobs">
+                <option value="priority">Urgency (Overdue first)</option>
+                <option value="soonest">Schedule: Soonest first</option>
+                <option value="latest">Schedule: Latest first</option>
+                <option value="title">Title: A–Z</option>
+              </select>
             </div>
           </div>
           <div id="job-draft-banner" class="draft-banner" role="status" hidden>
@@ -279,6 +299,256 @@
           </section>
           <section id="job-details" class="job-panel" aria-label="Job details" tabindex="-1" hidden></section>
           <p id="workspace-message" role="status" class="muted"></p>
+          <section id="dashboard-section" class="dashboard-section" aria-label="Dashboard overview" hidden>
+            <div id="dashboard-summary" class="dashboard-kpi-grid" role="region" aria-label="Job summary counts"></div>
+            <div class="dashboard-controls">
+              <div class="dashboard-filter-group">
+                <span class="filter-label">Show:</span>
+                <div id="dashboard-filter-chips" class="filter-options" role="group" aria-label="Filter dashboard sections">
+                  <button type="button" class="dash-chip active" data-category="all">All overview</button>
+                  <button type="button" class="dash-chip dash-chip-overdue" data-category="overdue">Overdue</button>
+                  <button type="button" class="dash-chip dash-chip-in_progress" data-category="in_progress">In progress</button>
+                  <button type="button" class="dash-chip dash-chip-future" data-category="future">Future</button>
+                  <button type="button" class="dash-chip dash-chip-requested" data-category="requested">Unscheduled</button>
+                  <button type="button" class="dash-chip dash-chip-completed" data-category="completed">Completed</button>
+                </div>
+              </div>
+              <div class="dashboard-sort-actions">
+                <div class="sort-control">
+                  <label for="dashboard-sort" class="filter-label">Sort:</label>
+                  <select id="dashboard-sort" class="sort-select" aria-label="Sort dashboard jobs">
+                    <option value="priority">Priority (Overdue → Active → Future)</option>
+                    <option value="soonest">Schedule: Soonest first</option>
+                    <option value="latest">Schedule: Latest first</option>
+                    <option value="title">Title: A–Z</option>
+                  </select>
+                </div>
+                <button id="dashboard-refresh" type="button" class="secondary">Refresh</button>
+              </div>
+            </div>
+            <div id="dashboard-groups" class="dashboard-groups"></div>
+          </section>
+          <section id="account-section" class="account-section" aria-label="Account settings" hidden>
+            <div id="account-overview" class="job-panel account-overview-card">
+              <div class="account-avatar" id="account-avatar" aria-hidden="true">CL</div>
+              <div class="account-overview-info">
+                <h2 id="account-display-name">Account</h2>
+                <p class="muted" id="account-meta"></p>
+              </div>
+              <div class="account-overview-badges">
+                <span id="account-role-pill" class="role-badge"></span>
+                <span id="account-company-pill" class="company-badge"></span>
+              </div>
+            </div>
+            <div class="account-grid">
+              <section class="job-panel" aria-labelledby="account-profile-title">
+                <h2 id="account-profile-title">Personal information</h2>
+                <p class="muted">Update your name and contact phone number.</p>
+                <form id="account-profile-form">
+                  <div class="job-form-grid">
+                    <div>
+                      <label for="account-first-name">First name</label>
+                      <input id="account-first-name" name="first_name" type="text" maxlength="200" />
+                    </div>
+                    <div>
+                      <label for="account-last-name">Last name</label>
+                      <input id="account-last-name" name="last_name" type="text" maxlength="200" />
+                    </div>
+                    <div class="full-width">
+                      <div class="field-header">
+                        <label for="account-phone">Phone number</label>
+                        <label class="inline-check"><input id="account-phone-format" type="checkbox" checked /> Auto-format</label>
+                      </div>
+                      <input id="account-phone" name="phone" type="tel" maxlength="30" placeholder="(555) 555-5555" />
+                    </div>
+                  </div>
+                  <p id="account-profile-error" class="error" role="alert" hidden></p>
+                  <p id="account-profile-status" class="success-banner" role="status" hidden></p>
+                  <div class="job-actions">
+                    <button id="save-account-profile" class="primary" type="submit">Save information</button>
+                  </div>
+                </form>
+              </section>
+              <section class="job-panel" aria-labelledby="account-email-title">
+                <h2 id="account-email-title">Email address</h2>
+                <p class="muted">Change the email address you use to sign in. Your current password is required to confirm.</p>
+                <form id="account-email-form">
+                  <div class="job-form-grid">
+                    <div class="full-width">
+                      <label for="account-email">Email address</label>
+                      <input id="account-email" name="email" type="email" autocomplete="email" required maxlength="254" />
+                    </div>
+                    <div class="full-width">
+                      <label for="account-email-password">Current password</label>
+                      <input id="account-email-password" name="current_password" type="password" autocomplete="current-password" required maxlength="1024" placeholder="Enter your current password" />
+                    </div>
+                  </div>
+                  <p id="account-email-error" class="error" role="alert" hidden></p>
+                  <p id="account-email-status" class="success-banner" role="status" hidden></p>
+                  <div class="job-actions">
+                    <button id="save-account-email" class="primary" type="submit">Update email</button>
+                  </div>
+                </form>
+              </section>
+              <section class="job-panel full-width" aria-labelledby="account-password-title">
+                <h2 id="account-password-title">Change password</h2>
+                <p class="muted">Use at least 12 characters. Updating your password signs out any other active sessions.</p>
+                <form id="account-password-form">
+                  <div class="job-form-grid">
+                    <div class="full-width">
+                      <label for="account-current-password">Current password</label>
+                      <input id="account-current-password" name="current_password" type="password" autocomplete="current-password" required maxlength="1024" />
+                    </div>
+                    <div>
+                      <div class="field-header">
+                        <label for="account-new-password">New password</label>
+                        <button id="toggle-account-passwords" type="button" class="text-button" aria-pressed="false">Show</button>
+                      </div>
+                      <input id="account-new-password" name="new_password" type="password" autocomplete="new-password" required minlength="12" maxlength="1024" placeholder="At least 12 characters" />
+                    </div>
+                    <div>
+                      <label for="account-confirm-password">Confirm new password</label>
+                      <input id="account-confirm-password" name="confirm_password" type="password" autocomplete="new-password" required minlength="12" maxlength="1024" placeholder="Re-enter new password" />
+                    </div>
+                  </div>
+                  <p id="account-password-error" class="error" role="alert" hidden></p>
+                  <p id="account-password-status" class="success-banner" role="status" hidden></p>
+                  <div class="job-actions">
+                    <button id="save-account-password" class="primary" type="submit">Update password</button>
+                  </div>
+                </form>
+              </section>
+            </div>
+          </section>
+          <section id="help-section" class="help-section" aria-label="Help center" hidden>
+            <div class="job-panel help-toolbar">
+              <div class="help-search-row">
+                <div class="help-search-wrap">
+                  <label for="help-search" class="visually-hidden">Search help topics</label>
+                  <input id="help-search" type="search" placeholder="Search help topics (e.g. overdue, invite, password, map, assign, delete)…" />
+                </div>
+                <button id="help-search-clear" type="button" class="secondary" hidden>Clear</button>
+              </div>
+              <p id="help-role-banner" class="info-banner"></p>
+              <div class="help-jump-links" role="navigation" aria-label="Help topics">
+                <a class="filter-chip help-jump" href="#help-roles">Roles &amp; Access</a>
+                <a class="filter-chip help-jump" href="#help-dashboard">Dashboard &amp; Colors</a>
+                <a class="filter-chip help-jump" href="#help-scheduling">Scheduling Jobs</a>
+                <a class="filter-chip help-jump" href="#help-workflow">Job Progress</a>
+                <a class="filter-chip help-jump" href="#help-customers">Customers &amp; Maps</a>
+                <a class="filter-chip help-jump" href="#help-team">Team &amp; Invites</a>
+                <a class="filter-chip help-jump" href="#help-account">Account &amp; Security</a>
+                <a class="filter-chip help-jump" href="#help-faq">Troubleshooting &amp; FAQ</a>
+              </div>
+            </div>
+            <p id="help-empty" class="empty job-panel" hidden>No help topics matched your search. Try a different keyword or clear the filter.</p>
+            <div id="help-cards" class="help-grid">
+              <article id="help-roles" class="job-panel help-card" data-keywords="roles owner employee technician administrator permissions access">
+                <h2>1. Workspace Roles &amp; Permissions</h2>
+                <p class="muted">CrewLink keeps your workspace private to your company and limits each role to what they need.</p>
+                <div class="help-table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th scope="col">Capability</th>
+                        <th scope="col">Owner</th>
+                        <th scope="col">Employee</th>
+                        <th scope="col">Administrator</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr><td>Dashboard &amp; Job Overview</td><td>All company jobs</td><td>Assigned jobs only</td><td>—</td></tr>
+                      <tr><td>Create, Edit, Reschedule &amp; Delete Jobs</td><td>Yes</td><td>—</td><td>—</td></tr>
+                      <tr><td>Start, Complete &amp; Reopen Jobs</td><td>Yes</td><td>Assigned jobs</td><td>—</td></tr>
+                      <tr><td>Manage Customers &amp; Services</td><td>Yes</td><td>—</td><td>—</td></tr>
+                      <tr><td>Create &amp; Deactivate Employees</td><td>Yes</td><td>—</td><td>Yes</td></tr>
+                      <tr><td>Invite Employees &amp; Add Administrators</td><td>Yes</td><td>—</td><td>—</td></tr>
+                      <tr><td>Edit Own Account &amp; Password</td><td>Yes</td><td>Yes</td><td>Yes</td></tr>
+                    </tbody>
+                  </table>
+                </div>
+              </article>
+
+              <article id="help-dashboard" class="job-panel help-card" data-keywords="dashboard overdue in progress future upcoming scheduled completed requested color sorting filter">
+                <h2>2. Dashboard Overview, Colors &amp; Sorting</h2>
+                <p class="muted">The Dashboard groups work by urgency so you can spot late or active jobs immediately.</p>
+                <ul class="help-list">
+                  <li><span class="dash-pill dash-pill-overdue">Overdue</span> <strong>Red:</strong> Scheduled or requested jobs whose scheduled time is in the past and have not been started or completed yet. Sorted oldest-missed first by default.</li>
+                  <li><span class="dash-pill dash-pill-in_progress">In Progress</span> <strong>Amber:</strong> Jobs currently underway in the field.</li>
+                  <li><span class="dash-pill dash-pill-future">Future</span> <strong>Blue:</strong> Scheduled jobs coming up later today or on future dates, sorted soonest-first.</li>
+                  <li><span class="dash-pill dash-pill-requested">Unscheduled</span> <strong>Slate:</strong> Requested jobs without a scheduled date and time yet.</li>
+                  <li><span class="dash-pill dash-pill-completed">Completed</span> <strong>Green:</strong> Finished jobs, sorted most recently completed first.</li>
+                </ul>
+                <p class="muted">Use the <strong>Show</strong> chips or click any summary card to focus on one category, and use <strong>Sort</strong> to reorder by priority, soonest/latest schedule, or title.</p>
+              </article>
+
+              <article id="help-scheduling" class="job-panel help-card" data-keywords="schedule create edit reschedule delete job draft service price timezone assign">
+                <h2>3. Scheduling &amp; Managing Jobs (Owners)</h2>
+                <ul class="help-list">
+                  <li><strong>Prerequisites:</strong> Every job requires an existing customer and an active service. If you have no customers yet, clicking <em>Create job</em> guides you to add a customer first and then brings you back.</li>
+                  <li><strong>New services on the fly:</strong> Inside the job form, click <em>+ New service</em> to add a service name, description, and base price without losing your job fields.</li>
+                  <li><strong>Time zones:</strong> Dates and times are entered in your browser’s local time zone and stored with an explicit offset so field staff see the exact time in their own time zone.</li>
+                  <li><strong>Auto-saved drafts:</strong> Unfinished new-job forms save automatically in your browser. Use the draft banner to resume or discard them later.</li>
+                  <li><strong>Editing &amp; Rescheduling:</strong> Open any job’s details to <em>Edit job</em>, <em>Reschedule job</em>, or update <em>Assigned employees</em>. Deleting a job is available inside Edit job (blocked if an invoice is already attached).</li>
+                </ul>
+              </article>
+
+              <article id="help-workflow" class="job-panel help-card" data-keywords="start complete reopen status field progress instructions my jobs">
+                <h2>4. Updating Job Progress (Employees &amp; Owners)</h2>
+                <ul class="help-list">
+                  <li><strong>Start:</strong> Click <em>Start</em> (or <em>Start job</em> in details) to move a scheduled job to <strong>In Progress</strong>.</li>
+                  <li><strong>Complete:</strong> Click <em>Complete</em> / <em>Mark complete</em> and confirm to mark the job <strong>Completed</strong> and record the completion timestamp.</li>
+                  <li><strong>Reopen:</strong> Need a follow-up? Click <em>Reopen</em> on any completed job to return it to <strong>In Progress</strong>.</li>
+                  <li><strong>Instructions:</strong> Click any job title to read special arrival or access instructions and view assigned team members.</li>
+                </ul>
+              </article>
+
+              <article id="help-customers" class="job-panel help-card" data-keywords="customer address autocomplete map google maps phone format verify">
+                <h2>5. Customers, Addresses &amp; Maps</h2>
+                <ul class="help-list">
+                  <li><strong>Address autocomplete:</strong> Typing 3+ characters in a street address suggests saved customer addresses plus US street matches.</li>
+                  <li><strong>Phone formatting:</strong> Keep <em>Auto-format</em> checked to format US numbers as <code>(555) 555-5555</code>, or uncheck it for custom formats.</li>
+                  <li><strong>Verified Google Maps:</strong> Job Details verifies the street, city, state, and ZIP before showing an embedded map preview and direct Google Maps link.</li>
+                </ul>
+              </article>
+
+              <article id="help-team" class="job-panel help-card" data-keywords="team employee invite link administrator deactivate revoke session">
+                <h2>6. Team, Invites &amp; Administrators</h2>
+                <ul class="help-list">
+                  <li><strong>Add employee:</strong> Owners and administrators can directly create an employee login with an initial password (12+ characters).</li>
+                  <li><strong>Invite employee:</strong> Owners can click <em>Invite employee</em> in the top bar to generate a private, single-use signup link bound to that email address. Links expire after <strong>48 hours</strong>.</li>
+                  <li><strong>Administrators:</strong> Owners can create administrator logins on the Team page to delegate employee onboarding/offboarding without exposing customers or jobs.</li>
+                  <li><strong>Deactivating employees:</strong> Clicking <em>Deactivate</em> immediately revokes all active sessions for that employee and blocks sign-in while preserving past job records.</li>
+                </ul>
+              </article>
+
+              <article id="help-account" class="job-panel help-card" data-keywords="account email password profile name phone dark mode theme security session">
+                <h2>7. Account, Security &amp; Preferences</h2>
+                <ul class="help-list">
+                  <li><strong>Personal info:</strong> Open <em>Account</em> in the sidebar to update your first name, last name, and phone number. For employees, updates automatically reflect on the Team directory and job assignments.</li>
+                  <li><strong>Email &amp; Password:</strong> Changing your email or password requires your current password. Passwords must be at least <strong>12 characters</strong> long. Changing your password automatically signs out all other active sessions.</li>
+                  <li><strong>Session lifetime &amp; rate limits:</strong> Sign-in sessions stay active for 8 hours in an HTTP-only cookie. Repeated failed login attempts (10 within 15 minutes) trigger a temporary cooldown.</li>
+                  <li><strong>Dark mode:</strong> Use the <em>Dark mode / Light mode</em> button in the top bar; your preference is saved locally.</li>
+                </ul>
+              </article>
+
+              <article id="help-faq" class="job-panel help-card" data-keywords="faq troubleshoot missing job map delete invoice invite expired password">
+                <h2>8. Troubleshooting &amp; FAQ</h2>
+                <dl class="help-faq-list">
+                  <dt>Why can’t an employee see a job?</dt>
+                  <dd>Employees only see jobs actively assigned to them. Open the job as an owner and verify the employee is checked under <em>Assigned employees</em> and saved.</dd>
+                  <dt>Why isn’t the embedded map showing on a job?</dt>
+                  <dd>The embedded map only appears when the address passes verification (street number/name, city, state, and ZIP). Check for typos or use the <em>View on Google Maps →</em> link.</dd>
+                  <dt>Why can’t I delete a job?</dt>
+                  <dd>Jobs that already have an invoice attached cannot be deleted to preserve billing history.</dd>
+                  <dt>An invite link stopped working — what should I do?</dt>
+                  <dd>Invite links are single-use, expire after 48 hours, and must match the exact email address entered when generating the invite. Generate a fresh invite from the top bar if needed.</dd>
+                  <dt>What if an employee forgets their password?</dt>
+                  <dd>Employees can update their own password from <em>Account</em> when signed in. If locked out, deactivate the old access or contact your workspace owner/administrator.</dd>
+                </dl>
+              </article>
+            </div>
+          </section>
           <div id="records" class="records"></div>
         </main>
       </section>

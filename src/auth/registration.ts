@@ -57,7 +57,15 @@ export function addRegistrationRoutes(
           .executeTakeFirst();
         if (!invite) return 400;
         const user = await trx.insertInto("user")
-          .values({ email, password_hash: passwordHash, role: "technician", workspace_id: invite.workspace_id })
+          .values({
+            email,
+            password_hash: passwordHash,
+            role: "technician",
+            workspace_id: invite.workspace_id,
+            first_name: firstName,
+            last_name: lastName,
+            phone,
+          })
           .onConflict((conflict) => conflict.column("email").doNothing())
           .returning("user_id")
           .executeTakeFirst();

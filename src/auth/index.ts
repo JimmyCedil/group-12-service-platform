@@ -17,6 +17,7 @@ declare global {
   namespace Express {
     interface Locals {
       user: Identity;
+      sessionTokenHash?: string;
     }
   }
 }
@@ -62,11 +63,12 @@ export function authentication(db: Kysely<Database>): RequestHandler {
       res.status(401).json({ error: "Please sign in" });
       return;
     }
+    const tokenHash = digest(token);
     const session = await db
       .selectFrom("session")
       .innerJoin("user", "user.user_id", "session.user_id")
       .select(["user.user_id", "user.email", "user.role", "user.workspace_id"])
-      .where("token_hash", "=", digest(token))
+      .where("token_hash", "=", tokenHash)
       .where("expires_at", ">", new Date())
       .executeTakeFirst();
     if (!session) {
@@ -87,6 +89,7 @@ export function authentication(db: Kysely<Database>): RequestHandler {
       }
     }
     res.locals.user = session;
+    res.locals.sessionTokenHash = tokenHash;
     next();
   };
 }

@@ -41,6 +41,7 @@ export function createEmployeeRouter(db: Kysely<Database>): Router {
     const employees = await db
       .selectFrom("technician")
       .innerJoin("user", "user.user_id", "technician.user_id")
+      .where("technician.workspace_id", "=", res.locals.user.workspace_id)
       .select([
         "technician.technician_id",
         "technician.user_id",
@@ -86,15 +87,20 @@ export function createEmployeeRouter(db: Kysely<Database>): Router {
         const user = await trx
           .insertInto("user")
           .values({
+            workspace_id: res.locals.user.workspace_id,
             email: email.trim().toLowerCase(),
             password_hash,
             role: "technician",
+            first_name: first_name.trim(),
+            last_name: last_name.trim(),
+            phone: phone.trim(),
           })
           .returning("user_id")
           .executeTakeFirstOrThrow();
         return trx
           .insertInto("technician")
           .values({
+            workspace_id: res.locals.user.workspace_id,
             user_id: user.user_id,
             first_name: first_name.trim(),
             last_name: last_name.trim(),
@@ -123,6 +129,7 @@ export function createEmployeeRouter(db: Kysely<Database>): Router {
       .selectFrom("technician")
       .select("user_id")
       .where("technician_id", "=", technicianId)
+      .where("workspace_id", "=", res.locals.user.workspace_id)
       .executeTakeFirst();
     if (!employee) return res.status(404).json({ error: "Employee not found" });
 
@@ -131,6 +138,7 @@ export function createEmployeeRouter(db: Kysely<Database>): Router {
         .updateTable("technician")
         .set({ is_active: false })
         .where("technician_id", "=", technicianId)
+        .where("workspace_id", "=", res.locals.user.workspace_id)
         .execute();
       await trx
         .deleteFrom("session")
@@ -160,6 +168,7 @@ export function createAdministratorRouter(db: Kysely<Database>): Router {
       const user = await db
         .insertInto("user")
         .values({
+          workspace_id: res.locals.user.workspace_id,
           email: email.trim().toLowerCase(),
           password_hash: await hashPassword(password),
           role: "administrator",

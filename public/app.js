@@ -2,12 +2,15 @@
 (() => {
   const $ = (id) => document.getElementById(id);
   let currentUser;
-  let currentPage = "jobs";
+  let currentPage = "dashboard";
   let viewGeneration = 0;
   let customers = [];
   let services = [];
   let technicians = [];
   let currentJobStatusFilter = "all";
+  let currentJobsSort = "priority";
+  let currentDashboardFilter = "all";
+  let currentDashboardSort = "priority";
   let loadedJobs = [];
   let editingJobId = null;
   let editingCustomerId = null;
@@ -225,7 +228,7 @@
 
   function updateDraftBanner() {
     const isOwner = currentUser?.role === "owner";
-    if (!isOwner || currentPage !== "jobs" || !$("job-editor").hidden) {
+    if (!isOwner || !["jobs", "dashboard"].includes(currentPage) || !$("job-editor").hidden) {
       $("job-draft-banner").hidden = true;
       return;
     }
@@ -425,14 +428,25 @@
     viewGeneration++;
     currentUser = undefined;
     currentJobStatusFilter = "all";
+    currentJobsSort = "priority";
+    currentDashboardFilter = "all";
+    currentDashboardSort = "priority";
     loadedJobs = [];
     editingJobId = null;
     editingCustomerId = null;
     returnToJobAfterCustomer = false;
-    document.querySelectorAll(".filter-chip").forEach((c) =>
+    document.querySelectorAll("#jobs-filter-bar .filter-chip").forEach((c) =>
       c.classList.toggle("active", c.dataset.status === "all"),
     );
+    document.querySelectorAll("#dashboard-filter-chips .dash-chip").forEach((c) =>
+      c.classList.toggle("active", c.dataset.category === "all"),
+    );
+    if ($("jobs-sort")) $("jobs-sort").value = "priority";
+    if ($("dashboard-sort")) $("dashboard-sort").value = "priority";
     $("jobs-filter-bar").hidden = true;
+    $("dashboard-section").hidden = true;
+    $("account-section").hidden = true;
+    $("help-section").hidden = true;
     $("job-draft-banner").hidden = true;
     $("job-editor").hidden = true;
     $("job-details").hidden = true;
@@ -441,10 +455,15 @@
     $("employee-editor").hidden = true;
     $("administrator-editor").hidden = true;
     $("job-form").reset();
+    $("account-profile-form").reset();
+    $("account-email-form").reset();
+    $("account-password-form").reset();
+    if ($("help-search")) $("help-search").value = "";
     $("invite-dialog").close();
     $("workspace-view").hidden = true;
     $("login-view").hidden = false;
     $("records").replaceChildren();
+    $("records").hidden = false;
     $("password").value = "";
     document.title = "CrewLink · Sign in";
   }
@@ -508,15 +527,18 @@
         : user.role === "administrator"
           ? "Administrator"
           : "Employee";
+    $("dashboard-nav").hidden = user.role === "administrator";
     $("customers-nav").hidden = user.role !== "owner";
     $("invite-employee").hidden = user.role !== "owner";
     $("employees-nav").hidden = user.role === "technician";
     $("jobs-nav").hidden = user.role === "administrator";
+    $("account-nav").hidden = false;
+    $("help-nav").hidden = false;
     $("jobs-nav-label").textContent =
       user.role === "owner" ? "Jobs" : "My Jobs";
     updateSidebarVisibility();
     document.title = "CrewLink · Workspace";
-    loadPage(user.role === "administrator" ? "employees" : "jobs");
+    loadPage(user.role === "administrator" ? "employees" : "dashboard");
   }
 
   function node(tag, text, className) {
@@ -554,12 +576,395 @@
     );
   }
 
-  function renderRecordsTable(records, page, isOwner) {
-    let displayRecords = records;
-    if (page === "jobs" && currentJobStatusFilter !== "all") {
-      displayRecords = records.filter(
-        (r) => r.status === currentJobStatusFilter,
+  const DASHBOARD_CATEGORIES = [
+    {
+      key: "overdue",
+      label: "Overdue",
+      sectionTitle: "Overdue Jobs",
+      subtitle: "Scheduled time has passed and work has not started yet.",
+      emptyNote: "No overdue jobs.",
+      rank: 0,
+    },
+    {
+      key: "in_progress",
+      label: "In progress",
+      sectionTitle: "In Progress Jobs",
+      subtitle: "Currently underway in the field.",
+      emptyNote: "No jobs currently in progress.",
+      rank: 1,
+    },
+    {
+      key: "future",
+      label: "Future",
+      sectionTitle: "Future Jobs",
+      subtitle: "Upcoming scheduled work.",
+      emptyNote: "No upcoming scheduled jobs.",
+      rank: 2,
+    },
+    {
+      key: "requested",
+      label: "Unscheduled",
+      sectionTitle: "Unscheduled & Requested Jobs",
+      subtitle: "Awaiting a scheduled date and time.",
+      emptyNote: "No unscheduled requests.",
+      rank: 3,
+    },
+    {
+      key: "completed",
+      label: "Completed",
+      sectionTitle: "Completed Jobs",
+      subtitle: "Recently finished jobs.",
+      emptyNote: "No completed jobs yet.",
+      rank: 4,
+    },
+  ];
+
+  function classifyJob(job, nowMs = Date.now()) {
+    if (job.status === "completed") return "completed";
+    if (job.status === "in_progress") return "in_progress";
+    if (job.scheduled_at) {
+      const scheduledMs = new Date(job.scheduled_at).getTime();
+      if (Number.isFinite(scheduledMs) && scheduledMs < nowMs) {
+        return "overdue";
+      }
+      return "future";
+    }
+    return "requested";
+  }
+
+  function formatDurationShort(ms) {
+    const absMins = Math.max(1, Math.round(Math.abs(ms) / 60000));
+    if (absMins < 60) return absMins + "m";
+    const hours = Math.floor(absMins / 60);
+    const mins = absMins % 60;
+    if (hours < 24) return mins ? hours + "h " + mins + "m" : hours + "h";
+    const days = Math.floor(hours / 24);
+    const remHours = hours % 24;
+    return remHours ? days + "d " + remHours + "h" : days + "d";
+  }
+
+  function formatRelativeJobTime(job, category, nowMs = Date.now()) {
+    if (category === "completed") {
+      if (job.completed_at) {
+        return "Completed " + new Date(job.completed_at).toLocaleDateString();
+      }
+      return "Completed";
+    }
+    if (!job.scheduled_at) return "Awaiting schedule";
+    const scheduledMs = new Date(job.scheduled_at).getTime();
+    if (!Number.isFinite(scheduledMs)) return "Not scheduled";
+    const diff = scheduledMs - nowMs;
+    if (category === "overdue") {
+      return "Overdue by " + formatDurationShort(-diff);
+    }
+    if (category === "future") {
+      return "Starts in " + formatDurationShort(diff);
+    }
+    if (diff < 0) {
+      return "Scheduled " + formatDurationShort(-diff) + " ago";
+    }
+    return "Scheduled in " + formatDurationShort(diff);
+  }
+
+  function compareScheduleAsc(a, b) {
+    const aMs = a.scheduled_at ? new Date(a.scheduled_at).getTime() : Infinity;
+    const bMs = b.scheduled_at ? new Date(b.scheduled_at).getTime() : Infinity;
+    if (aMs !== bMs) return aMs - bMs;
+    return a.job_id - b.job_id;
+  }
+
+  function compareScheduleDesc(a, b) {
+    const aMs = a.scheduled_at ? new Date(a.scheduled_at).getTime() : -Infinity;
+    const bMs = b.scheduled_at ? new Date(b.scheduled_at).getTime() : -Infinity;
+    if (aMs !== bMs) return bMs - aMs;
+    return b.job_id - a.job_id;
+  }
+
+  function sortJobsByMode(jobs, sortMode, nowMs = Date.now()) {
+    const rankMap = new Map(DASHBOARD_CATEGORIES.map((c) => [c.key, c.rank]));
+    const copy = [...jobs];
+    copy.sort((a, b) => {
+      if (sortMode === "soonest") return compareScheduleAsc(a, b);
+      if (sortMode === "latest") return compareScheduleDesc(a, b);
+      if (sortMode === "title") {
+        const cmp = (a.title || "").localeCompare(b.title || "");
+        return cmp !== 0 ? cmp : a.job_id - b.job_id;
+      }
+      const catA = classifyJob(a, nowMs);
+      const catB = classifyJob(b, nowMs);
+      const rankDiff = (rankMap.get(catA) ?? 99) - (rankMap.get(catB) ?? 99);
+      if (rankDiff !== 0) return rankDiff;
+      if (catA === "completed") {
+        const compA = a.completed_at
+          ? new Date(a.completed_at).getTime()
+          : a.scheduled_at
+            ? new Date(a.scheduled_at).getTime()
+            : 0;
+        const compB = b.completed_at
+          ? new Date(b.completed_at).getTime()
+          : b.scheduled_at
+            ? new Date(b.scheduled_at).getTime()
+            : 0;
+        if (compA !== compB) return compB - compA;
+        return b.job_id - a.job_id;
+      }
+      if (catA === "requested") {
+        return b.job_id - a.job_id;
+      }
+      return compareScheduleAsc(a, b);
+    });
+    return copy;
+  }
+
+  function createJobActionButtons(record, targetPage) {
+    const buttons = node("div", undefined, "job-actions");
+    const nextActions =
+      record.status === "scheduled"
+        ? [{ value: "in_progress", label: "Start" }]
+        : record.status === "in_progress"
+          ? [{ value: "completed", label: "Complete" }]
+          : record.status === "completed"
+            ? [{ value: "in_progress", label: "Reopen" }]
+            : [];
+    nextActions.forEach(({ value, label }) => {
+      const button = node("button", label, "secondary");
+      button.type = "button";
+      button.setAttribute("aria-label", label + " " + record.title);
+      const submitStatus = async () => {
+        button.disabled = true;
+        try {
+          await api("/jobs/" + record.job_id, {
+            method: "PATCH",
+            body: JSON.stringify({ status: value }),
+          });
+          await loadPage(targetPage);
+        } catch (error) {
+          $("workspace-message").textContent = error.message;
+          button.disabled = false;
+        }
+      };
+      button.addEventListener("click", async () => {
+        if (value !== "completed") {
+          await submitStatus();
+          return;
+        }
+        const confirmWrap = node("div", undefined, "row-confirm");
+        const confirmPrompt = node("span", "Mark complete?", "row-confirm-text");
+        const yesBtn = node("button", "Confirm", "secondary");
+        yesBtn.type = "button";
+        const noBtn = node("button", "Cancel", "secondary");
+        noBtn.type = "button";
+        yesBtn.addEventListener("click", async () => {
+          yesBtn.disabled = true;
+          noBtn.disabled = true;
+          try {
+            await api("/jobs/" + record.job_id, {
+              method: "PATCH",
+              body: JSON.stringify({ status: value }),
+            });
+            await loadPage(targetPage);
+          } catch (error) {
+            $("workspace-message").textContent = error.message;
+            buttons.replaceChildren(button);
+          }
+        });
+        noBtn.addEventListener("click", () => {
+          buttons.replaceChildren(button);
+        });
+        confirmWrap.append(confirmPrompt, yesBtn, noBtn);
+        buttons.replaceChildren(confirmWrap);
+        yesBtn.focus();
+      });
+      buttons.append(button);
+    });
+    return buttons;
+  }
+
+  function renderDashboard(jobs, isOwner) {
+    const nowMs = Date.now();
+    const customerMap = new Map(
+      customers.map((c) => [c.customer_id, c.first_name + " " + c.last_name]),
+    );
+    const grouped = new Map(DASHBOARD_CATEGORIES.map((c) => [c.key, []]));
+    jobs.forEach((job) => {
+      const cat = classifyJob(job, nowMs);
+      grouped.get(cat).push(job);
+    });
+
+    const summaryEl = $("dashboard-summary");
+    summaryEl.replaceChildren();
+    DASHBOARD_CATEGORIES.forEach((cat) => {
+      const count = grouped.get(cat.key).length;
+      const card = document.createElement("button");
+      card.type = "button";
+      card.id = "dash-card-" + cat.key;
+      card.className = "kpi-card kpi-" + cat.key;
+      if (currentDashboardFilter === cat.key) card.classList.add("active");
+      card.setAttribute("aria-pressed", String(currentDashboardFilter === cat.key));
+
+      const top = node("div", undefined, "kpi-card-top");
+      top.append(
+        node("span", cat.label, "kpi-label"),
+        node("span", undefined, "kpi-dot"),
       );
+      const countEl = node("strong", String(count), "kpi-count");
+      const subEl = node("span", cat.subtitle, "kpi-sub");
+      card.append(top, countEl, subEl);
+      card.addEventListener("click", () => {
+        currentDashboardFilter =
+          currentDashboardFilter === cat.key ? "all" : cat.key;
+        document
+          .querySelectorAll("#dashboard-filter-chips .dash-chip")
+          .forEach((chip) =>
+            chip.classList.toggle(
+              "active",
+              chip.dataset.category === currentDashboardFilter,
+            ),
+          );
+        renderDashboard(loadedJobs, isOwner);
+      });
+      summaryEl.append(card);
+    });
+
+    const groupsEl = $("dashboard-groups");
+    groupsEl.replaceChildren();
+
+    if (!jobs.length) {
+      const emptyMsg = isOwner
+        ? "No jobs yet. Create a job to see your schedule overview here."
+        : "You have no assigned jobs yet. Check with your owner for your next assignment.";
+      groupsEl.append(node("div", emptyMsg, "job-panel empty"));
+      return;
+    }
+
+    const categoriesToShow =
+      currentDashboardFilter === "all"
+        ? DASHBOARD_CATEGORIES
+        : DASHBOARD_CATEGORIES.filter((c) => c.key === currentDashboardFilter);
+
+    categoriesToShow.forEach((cat) => {
+      const rawItems = grouped.get(cat.key) || [];
+      if (currentDashboardFilter === "all" && rawItems.length === 0) {
+        return;
+      }
+      const items = sortJobsByMode(rawItems, currentDashboardSort, nowMs);
+
+      const section = node("section", undefined, "job-panel dash-group dash-group-" + cat.key);
+      const header = node("div", undefined, "dash-group-header");
+      const titleWrap = node("div", undefined, "dash-group-title-wrap");
+      const heading = node("h2", cat.sectionTitle);
+      const countPill = node("span", String(items.length), "dash-count-pill dash-pill-" + cat.key);
+      titleWrap.append(heading, countPill);
+      header.append(titleWrap, node("p", cat.subtitle, "muted dash-group-sub"));
+      section.append(header);
+
+      if (!items.length) {
+        section.append(node("div", cat.emptyNote, "empty"));
+        groupsEl.append(section);
+        return;
+      }
+
+      const list = node("div", undefined, "dash-job-list");
+      items.forEach((job) => {
+        const card = node("article", undefined, "dash-job-card dash-card-" + cat.key);
+        const main = node("div", undefined, "dash-job-main");
+
+        const topRow = node("div", undefined, "dash-job-top");
+        const titleBtn = node("button", job.title, "text-button dash-job-title");
+        titleBtn.type = "button";
+        titleBtn.addEventListener("click", () => showJob(job));
+
+        const badges = node("div", undefined, "dash-job-badges");
+        if (cat.key === "overdue") {
+          badges.append(node("span", "Overdue", "dash-pill dash-pill-overdue"));
+        } else if (cat.key === "future") {
+          badges.append(node("span", "Upcoming", "dash-pill dash-pill-future"));
+        }
+        badges.append(
+          node("span", job.status.replaceAll("_", " "), "status " + job.status),
+        );
+        topRow.append(titleBtn, badges);
+
+        const desc = node("p", job.description, "dash-job-desc");
+
+        const meta = node("div", undefined, "dash-job-meta");
+        const relText = formatRelativeJobTime(job, cat.key, nowMs);
+        meta.append(node("span", relText, "dash-rel-time dash-rel-" + cat.key));
+        if (job.scheduled_at) {
+          meta.append(
+            node("span", new Date(job.scheduled_at).toLocaleString(), "dash-meta-item"),
+          );
+        }
+        if (isOwner) {
+          const custName = customerMap.get(job.customer_id);
+          if (custName) {
+            meta.append(node("span", "Customer: " + custName, "dash-meta-item"));
+          }
+          const assignedText =
+            job.assigned_names && job.assigned_names.length
+              ? job.assigned_names.join(", ")
+              : "Unassigned";
+          meta.append(
+            node(
+              "span",
+              "Crew: " + assignedText,
+              "dash-meta-item" + (job.assigned_names?.length ? "" : " unassigned"),
+            ),
+          );
+        }
+        const shortLoc = [job.service_street, job.service_city]
+          .filter(Boolean)
+          .join(", ");
+        const fullLoc = [
+          job.service_street,
+          job.service_city,
+          job.service_state,
+          job.service_zip_code,
+        ]
+          .filter(Boolean)
+          .join(", ");
+        if (shortLoc) {
+          const locSpan = node("span", shortLoc, "dash-meta-item");
+          if (fullLoc) {
+            locSpan.append(" · ", createMapLink(fullLoc, "Map →"));
+          }
+          meta.append(locSpan);
+        }
+
+        main.append(topRow, desc, meta);
+
+        const sideActions = node("div", undefined, "dash-job-actions");
+        const viewBtn = node("button", "Details", "secondary");
+        viewBtn.type = "button";
+        viewBtn.addEventListener("click", () => showJob(job));
+        const statusButtons = createJobActionButtons(job, "dashboard");
+        sideActions.append(statusButtons, viewBtn);
+
+        card.append(main, sideActions);
+        list.append(card);
+      });
+
+      section.append(list);
+      groupsEl.append(section);
+    });
+
+    if (!groupsEl.children.length) {
+      groupsEl.append(node("div", "No jobs match the selected overview filter.", "job-panel empty"));
+    }
+  }
+
+  function renderRecordsTable(records, page, isOwner) {
+    const nowMs = Date.now();
+    let displayRecords = records;
+    if (page === "jobs") {
+      if (currentJobStatusFilter === "overdue") {
+        displayRecords = records.filter((r) => classifyJob(r, nowMs) === "overdue");
+      } else if (currentJobStatusFilter !== "all") {
+        displayRecords = records.filter(
+          (r) => r.status === currentJobStatusFilter,
+        );
+      }
+      displayRecords = sortJobsByMode(displayRecords, currentJobsSort, nowMs);
     }
     if (!displayRecords.length) {
       let emptyMsg;
@@ -627,6 +1032,8 @@
         actionsTd.append(btnWrap);
         row.append(actionsTd);
       } else {
+        const category = classifyJob(record, nowMs);
+        if (category === "overdue") row.classList.add("row-overdue");
         const title = node("td");
         const titleCell = node("div", undefined, "job-title-cell");
         const detailsButton = node("button", record.title, "text-button");
@@ -676,76 +1083,21 @@
           assignedTd,
         );
         const status = node("td");
-        status.append(
+        const statusWrap = node("div", undefined, "status-stack");
+        statusWrap.append(
           node(
             "span",
             record.status.replaceAll("_", " "),
             "status " + record.status,
           ),
         );
+        if (category === "overdue") {
+          statusWrap.append(node("span", "Overdue", "dash-pill dash-pill-overdue"));
+        }
+        status.append(statusWrap);
         row.append(status);
         const actions = node("td");
-        const buttons = node("div", undefined, "job-actions");
-        const nextActions =
-          record.status === "scheduled"
-            ? [{ value: "in_progress", label: "Start" }]
-            : record.status === "in_progress"
-              ? [{ value: "completed", label: "Complete" }]
-              : record.status === "completed"
-                ? [{ value: "in_progress", label: "Reopen" }]
-                : [];
-        nextActions.forEach(({ value, label }) => {
-          const button = node("button", label, "secondary");
-          button.type = "button";
-          button.setAttribute("aria-label", label + " " + record.title);
-          const submitStatus = async () => {
-            button.disabled = true;
-            try {
-              await api("/jobs/" + record.job_id, {
-                method: "PATCH",
-                body: JSON.stringify({ status: value }),
-              });
-              await loadPage("jobs");
-            } catch (error) {
-              $("workspace-message").textContent = error.message;
-              button.disabled = false;
-            }
-          };
-          button.addEventListener("click", async () => {
-            if (value !== "completed") {
-              await submitStatus();
-              return;
-            }
-            const confirmWrap = node("div", undefined, "row-confirm");
-            const confirmPrompt = node("span", "Mark complete?", "row-confirm-text");
-            const yesBtn = node("button", "Confirm", "secondary");
-            yesBtn.type = "button";
-            const noBtn = node("button", "Cancel", "secondary");
-            noBtn.type = "button";
-            yesBtn.addEventListener("click", async () => {
-              yesBtn.disabled = true;
-              noBtn.disabled = true;
-              try {
-                await api("/jobs/" + record.job_id, {
-                  method: "PATCH",
-                  body: JSON.stringify({ status: value }),
-                });
-                await loadPage("jobs");
-              } catch (error) {
-                $("workspace-message").textContent = error.message;
-                buttons.replaceChildren(button);
-              }
-            });
-            noBtn.addEventListener("click", () => {
-              buttons.replaceChildren(button);
-            });
-            confirmWrap.append(confirmPrompt, yesBtn, noBtn);
-            buttons.replaceChildren(confirmWrap);
-            yesBtn.focus();
-          });
-          buttons.append(button);
-        });
-        actions.append(buttons);
+        actions.append(createJobActionButtons(record, "jobs"));
         row.append(actions);
       }
       body.append(row);
@@ -824,6 +1176,134 @@
     $("records").replaceChildren(table);
   }
 
+  async function fetchJobsForWorkspace(isOwner) {
+    if (isOwner) {
+      const [jobRows, customerRows, techRows] = await Promise.all([
+        api("/jobs"),
+        api("/customers"),
+        api("/technicians").catch(() => []),
+      ]);
+      customers = customerRows;
+      technicians = techRows || [];
+      refreshCitySuggestions();
+      const techMap = new Map(technicians.map((t) => [t.technician_id, t]));
+      await Promise.all(
+        jobRows.map(async (job) => {
+          try {
+            const assignments = await api("/jobs/" + job.job_id + "/assignments");
+            job.assigned_ids = assignments.map((a) => a.technician_id);
+            job.assigned_names = assignments
+              .map((a) => {
+                const tech = techMap.get(a.technician_id);
+                return tech ? tech.first_name + " " + tech.last_name : null;
+              })
+              .filter(Boolean);
+          } catch {
+            job.assigned_ids = [];
+            job.assigned_names = [];
+          }
+        }),
+      );
+      return jobRows;
+    }
+    const records = await api("/jobs");
+    records.forEach((job) => {
+      job.assigned_names = ["Assigned to you"];
+    });
+    return records;
+  }
+
+  function renderAccountOverview(profile) {
+    const fullName = [profile.first_name, profile.last_name]
+      .filter(Boolean)
+      .join(" ")
+      .trim();
+    const initials = fullName
+      ? fullName
+          .split(/\s+/)
+          .slice(0, 2)
+          .map((part) => part[0]?.toUpperCase() || "")
+          .join("")
+      : (profile.email?.[0] || "C").toUpperCase();
+    $("account-avatar").textContent = initials || "CL";
+    $("account-display-name").textContent = fullName || profile.email;
+    const joined = profile.created_at
+      ? new Date(profile.created_at).toLocaleDateString()
+      : "";
+    $("account-meta").textContent =
+      profile.email + (joined ? " · Member since " + joined : "");
+    $("account-role-pill").textContent =
+      profile.role === "owner"
+        ? "Owner"
+        : profile.role === "administrator"
+          ? "Administrator"
+          : "Employee";
+    $("account-company-pill").textContent = profile.company_name || "CrewLink";
+  }
+
+  function populateAccountForms(profile) {
+    renderAccountOverview(profile);
+    $("account-first-name").value = profile.first_name || "";
+    $("account-last-name").value = profile.last_name || "";
+    $("account-phone").value = profile.phone || "";
+    $("account-email").value = profile.email || "";
+    $("account-email-password").value = "";
+    $("account-password-form").reset();
+    $("account-new-password").type = "password";
+    $("account-confirm-password").type = "password";
+    $("toggle-account-passwords").textContent = "Show";
+    $("toggle-account-passwords").setAttribute("aria-pressed", "false");
+    const isEmployee = profile.role === "technician";
+    $("account-first-name").required = isEmployee;
+    $("account-last-name").required = isEmployee;
+    $("account-phone").required = isEmployee;
+    [
+      "account-profile-error",
+      "account-profile-status",
+      "account-email-error",
+      "account-email-status",
+      "account-password-error",
+      "account-password-status",
+    ].forEach((id) => {
+      $(id).hidden = true;
+      $(id).textContent = "";
+    });
+  }
+
+  function renderHelpRoleBanner() {
+    const role = currentUser?.role;
+    const banner = $("help-role-banner");
+    if (!banner) return;
+    if (role === "owner") {
+      banner.textContent =
+        "You are signed in as an Owner. You have full access to Dashboard, Jobs, Customers, Services, Team, Employee Invites, and Account settings.";
+    } else if (role === "administrator") {
+      banner.textContent =
+        "You are signed in as an Administrator. You can create and deactivate employee accounts on the Team page and manage your own Account settings.";
+    } else {
+      banner.textContent =
+        "You are signed in as an Employee. Use Dashboard and My Jobs to view assigned work, open directions, and update job progress.";
+    }
+  }
+
+  function filterHelpCards(query) {
+    const q = (query || "").trim().toLowerCase();
+    const cards = Array.from(document.querySelectorAll("#help-cards .help-card"));
+    let visible = 0;
+    cards.forEach((card) => {
+      const text = (
+        (card.dataset.keywords || "") +
+        " " +
+        (card.textContent || "")
+      ).toLowerCase();
+      const matches = !q || text.includes(q);
+      card.hidden = !matches;
+      if (matches) visible++;
+    });
+    $("help-empty").hidden = visible > 0;
+    $("help-search-clear").hidden = !q;
+  }
+
   async function loadPage(page) {
     currentPage = page;
     $("job-editor").hidden = true;
@@ -832,8 +1312,13 @@
     $("service-editor").hidden = true;
     $("employee-editor").hidden = true;
     $("administrator-editor").hidden = true;
+    $("dashboard-section").hidden = page !== "dashboard";
+    $("account-section").hidden = page !== "account";
+    $("help-section").hidden = page !== "help";
+    $("records").hidden = !["jobs", "customers", "employees"].includes(page);
     $("jobs-filter-bar").hidden = page !== "jobs";
-    $("new-job").hidden = page !== "jobs" || currentUser?.role !== "owner";
+    $("new-job").hidden =
+      !["jobs", "dashboard"].includes(page) || currentUser?.role !== "owner";
     $("new-customer").hidden =
       page !== "customers" || currentUser?.role !== "owner";
     $("new-employee").hidden =
@@ -844,72 +1329,66 @@
     const generation = ++viewGeneration;
     const isOwner = currentUser?.role === "owner";
     $("page-title").textContent =
-      page === "customers"
-        ? "Customers"
-        : page === "employees"
-          ? "Team"
-          : isOwner
-            ? "Jobs"
-            : "My Jobs";
+      page === "dashboard"
+        ? "Dashboard"
+        : page === "customers"
+          ? "Customers"
+          : page === "employees"
+            ? "Team"
+            : page === "account"
+              ? "Account"
+              : page === "help"
+                ? "Help"
+                : isOwner
+                  ? "Jobs"
+                  : "My Jobs";
     $("page-subtitle").textContent =
-      page === "customers"
-        ? "Your customer directory, all in one place."
-        : page === "employees"
-          ? "Create employee accounts and manage access to your team."
-        : isOwner
-          ? "An overview of the work your crew has on the go."
-          : "Your assigned work. Start a job or mark it complete.";
+      page === "dashboard"
+        ? isOwner
+          ? "At-a-glance overview of overdue, active, upcoming, and completed jobs."
+          : "Your schedule overview by urgency — overdue, active, upcoming, and completed."
+        : page === "customers"
+          ? "Your customer directory, all in one place."
+          : page === "employees"
+            ? "Create employee accounts and manage access to your team."
+            : page === "account"
+              ? "Manage your email address, password, and personal information."
+              : page === "help"
+                ? "Everything you need to know about using CrewLink."
+                : isOwner
+                  ? "An overview of the work your crew has on the go."
+                  : "Your assigned work. Start a job or mark it complete.";
+    $("dashboard-nav").classList.toggle("active", page === "dashboard");
     $("jobs-nav").classList.toggle("active", page === "jobs");
     $("customers-nav").classList.toggle("active", page === "customers");
     $("employees-nav").classList.toggle("active", page === "employees");
+    $("account-nav").classList.toggle("active", page === "account");
+    $("help-nav").classList.toggle("active", page === "help");
     $("records").replaceChildren();
-    $("workspace-message").textContent = "Loading…";
+    $("workspace-message").textContent = page === "help" ? "" : "Loading…";
     updateDraftBanner();
     try {
+      if (page === "help") {
+        renderHelpRoleBanner();
+        filterHelpCards($("help-search")?.value || "");
+        return;
+      }
+
+      if (page === "account") {
+        const profile = await api("/account");
+        if (generation !== viewGeneration || currentPage !== page || !currentUser)
+          return;
+        $("workspace-message").textContent = "";
+        populateAccountForms(profile);
+        return;
+      }
+
       let records;
       if (page === "employees") {
         records = await api("/employees");
-      } else if (page === "jobs") {
-        if (isOwner) {
-          const [jobRows, customerRows, techRows] = await Promise.all([
-            api("/jobs"),
-            api("/customers"),
-            api("/technicians").catch(() => []),
-          ]);
-          customers = customerRows;
-          technicians = techRows || [];
-          refreshCitySuggestions();
-          const techMap = new Map(
-            technicians.map((t) => [t.technician_id, t]),
-          );
-          await Promise.all(
-            jobRows.map(async (job) => {
-              try {
-                const assignments = await api(
-                  "/jobs/" + job.job_id + "/assignments",
-                );
-                job.assigned_ids = assignments.map((a) => a.technician_id);
-                job.assigned_names = assignments
-                  .map((a) => {
-                    const tech = techMap.get(a.technician_id);
-                    return tech
-                      ? tech.first_name + " " + tech.last_name
-                      : null;
-                  })
-                  .filter(Boolean);
-              } catch {
-                job.assigned_ids = [];
-                job.assigned_names = [];
-              }
-            }),
-          );
-          records = jobRows;
-        } else {
-          records = await api("/jobs");
-          records.forEach((job) => {
-            job.assigned_names = ["Assigned to you"];
-          });
-        }
+      } else if (page === "jobs" || page === "dashboard") {
+        records = await fetchJobsForWorkspace(isOwner);
+        loadedJobs = records;
       } else {
         records = await api("/" + page);
         if (page === "customers") {
@@ -918,23 +1397,11 @@
         }
       }
 
-      if (page === "jobs") {
-        records.sort((a, b) => {
-          if (!a.scheduled_at && !b.scheduled_at) return 0;
-          if (!a.scheduled_at) return 1;
-          if (!b.scheduled_at) return -1;
-          return (
-            new Date(a.scheduled_at).getTime() -
-            new Date(b.scheduled_at).getTime()
-          );
-        });
-        loadedJobs = records;
-      }
-
       if (generation !== viewGeneration || currentPage !== page || !currentUser)
         return;
       $("workspace-message").textContent = "";
       if (page === "employees") renderTeamTable(records);
+      else if (page === "dashboard") renderDashboard(records, isOwner);
       else renderRecordsTable(records, page, isOwner);
       updateDraftBanner();
     } catch (error) {
@@ -1017,7 +1484,8 @@
             method: "PATCH",
             body: JSON.stringify({ status: value }),
           });
-          await loadPage("jobs");
+          const targetPage = currentPage === "dashboard" ? "dashboard" : "jobs";
+          await loadPage(targetPage);
           showJob(updatedJob);
         } catch (err) {
           $("workspace-message").textContent = err.message;
@@ -1037,7 +1505,11 @@
       });
       actionRow.append(btn);
     });
-    const backBtn = node("button", "← Back to jobs", "secondary");
+    const backBtn = node(
+      "button",
+      currentPage === "dashboard" ? "← Back to dashboard" : "← Back to jobs",
+      "secondary",
+    );
     backBtn.type = "button";
     backBtn.addEventListener("click", () => {
       details.hidden = true;
@@ -1139,8 +1611,9 @@
             method: "PATCH",
             body: JSON.stringify({ scheduled_at: scheduled.toISOString() }),
           });
-          await loadPage("jobs");
-          if (currentUser?.role === "owner" && currentPage === "jobs")
+          const targetPage = currentPage === "dashboard" ? "dashboard" : "jobs";
+          await loadPage(targetPage);
+          if (currentUser?.role === "owner" && currentPage === targetPage)
             showJob(updatedJob);
         } catch (error) {
           scheduleError.textContent = error.message;
@@ -1306,11 +1779,15 @@
               if (
                 dashboardJob &&
                 currentUser?.role === "owner" &&
-                currentPage === "jobs"
+                (currentPage === "jobs" || currentPage === "dashboard")
               ) {
                 dashboardJob.assigned_ids = selectedIds;
                 dashboardJob.assigned_names = names;
-                renderRecordsTable(loadedJobs, "jobs", true);
+                if (currentPage === "dashboard") {
+                  renderDashboard(loadedJobs, true);
+                } else {
+                  renderRecordsTable(loadedJobs, "jobs", true);
+                }
               }
 
               inactiveNotice.remove();
@@ -1666,7 +2143,7 @@
           $("job-editor").hidden = true;
           $("job-details").hidden = true;
           $("job-form").reset();
-          await loadPage("jobs");
+          await loadPage(currentPage === "dashboard" ? "dashboard" : "jobs");
         } catch (error) {
           setJobError(error.message);
         } finally {
@@ -1701,8 +2178,9 @@
       if (generation !== viewGeneration || !currentUser) return;
       if (!isEditing) clearJobDraft();
       editingJobId = null;
-      await loadPage("jobs");
-      if (currentUser && currentPage === "jobs") showJob(savedJob, !isEditing);
+      const targetPage = currentPage === "dashboard" ? "dashboard" : "jobs";
+      await loadPage(targetPage);
+      if (currentUser && currentPage === targetPage) showJob(savedJob, !isEditing);
       $("job-form").reset();
     } catch (error) {
       if (generation === viewGeneration) setJobError(error.message);
@@ -2026,10 +2504,10 @@
       $("workspace-message").textContent = error.message;
     }
   });
-  document.querySelectorAll(".filter-chip").forEach((chip) => {
+  document.querySelectorAll("#jobs-filter-bar .filter-chip").forEach((chip) => {
     chip.addEventListener("click", () => {
       document
-        .querySelectorAll(".filter-chip")
+        .querySelectorAll("#jobs-filter-bar .filter-chip")
         .forEach((c) => c.classList.remove("active"));
       chip.classList.add("active");
       currentJobStatusFilter = chip.dataset.status;
@@ -2039,13 +2517,177 @@
     });
   });
 
-  $("jobs-nav").addEventListener("click", () => {
-    returnToJobAfterCustomer = false;
-    loadPage("jobs");
+  $("jobs-sort").addEventListener("change", () => {
+    currentJobsSort = $("jobs-sort").value || "priority";
+    if (currentPage === "jobs" && currentUser) {
+      renderRecordsTable(loadedJobs, "jobs", currentUser.role === "owner");
+    }
   });
-  $("customers-nav").addEventListener("click", () => {
-    returnToJobAfterCustomer = false;
-    loadPage("customers");
+
+  document.querySelectorAll("#dashboard-filter-chips .dash-chip").forEach((chip) => {
+    chip.addEventListener("click", () => {
+      document
+        .querySelectorAll("#dashboard-filter-chips .dash-chip")
+        .forEach((c) => c.classList.remove("active"));
+      chip.classList.add("active");
+      currentDashboardFilter = chip.dataset.category;
+      if (currentPage === "dashboard" && currentUser) {
+        renderDashboard(loadedJobs, currentUser.role === "owner");
+      }
+    });
+  });
+
+  $("dashboard-sort").addEventListener("change", () => {
+    currentDashboardSort = $("dashboard-sort").value || "priority";
+    if (currentPage === "dashboard" && currentUser) {
+      renderDashboard(loadedJobs, currentUser.role === "owner");
+    }
+  });
+
+  $("dashboard-refresh").addEventListener("click", () => {
+    if (currentUser) loadPage("dashboard");
+  });
+
+  $("account-phone").addEventListener("input", (event) => {
+    if (!$("account-phone-format").checked) return;
+    if (
+      event.inputType === "deleteContentBackward" ||
+      event.inputType === "deleteContentForward"
+    ) {
+      return;
+    }
+    $("account-phone").value = formatPhoneNumber($("account-phone").value);
+  });
+  $("account-phone-format").addEventListener("change", () => {
+    if ($("account-phone-format").checked) {
+      $("account-phone").value = formatPhoneNumber($("account-phone").value);
+    }
+  });
+
+  $("account-profile-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const generation = viewGeneration;
+    const errEl = $("account-profile-error");
+    const statusEl = $("account-profile-status");
+    errEl.hidden = true;
+    statusEl.hidden = true;
+    const raw = Object.fromEntries(new FormData($("account-profile-form")));
+    const payload = {
+      first_name: (raw.first_name || "").trim(),
+      last_name: (raw.last_name || "").trim(),
+      phone: $("account-phone-format").checked
+        ? formatPhoneNumber((raw.phone || "").trim())
+        : (raw.phone || "").trim(),
+    };
+    $("save-account-profile").disabled = true;
+    try {
+      const updated = await api("/account", {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+      });
+      if (generation !== viewGeneration || !currentUser) return;
+      renderAccountOverview(updated);
+      $("account-phone").value = updated.phone || "";
+      statusEl.textContent = "Personal information updated.";
+      statusEl.hidden = false;
+    } catch (error) {
+      if (generation === viewGeneration) {
+        errEl.textContent = error.message;
+        errEl.hidden = false;
+      }
+    } finally {
+      $("save-account-profile").disabled = false;
+    }
+  });
+
+  $("account-email-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const generation = viewGeneration;
+    const errEl = $("account-email-error");
+    const statusEl = $("account-email-status");
+    errEl.hidden = true;
+    statusEl.hidden = true;
+    const email = $("account-email").value.trim().toLowerCase();
+    const current_password = $("account-email-password").value;
+    if (!email || !current_password) {
+      errEl.textContent = "Enter your email address and current password.";
+      errEl.hidden = false;
+      return;
+    }
+    $("save-account-email").disabled = true;
+    try {
+      const updated = await api("/account", {
+        method: "PATCH",
+        body: JSON.stringify({ email, current_password }),
+      });
+      if (generation !== viewGeneration || !currentUser) return;
+      currentUser.email = updated.email;
+      $("user-email").textContent = updated.email;
+      $("account-email").value = updated.email;
+      $("account-email-password").value = "";
+      renderAccountOverview(updated);
+      statusEl.textContent = "Email address updated.";
+      statusEl.hidden = false;
+    } catch (error) {
+      if (generation === viewGeneration) {
+        errEl.textContent = error.message;
+        errEl.hidden = false;
+      }
+    } finally {
+      $("save-account-email").disabled = false;
+    }
+  });
+
+  $("toggle-account-passwords").addEventListener("click", () => {
+    const visible = $("account-new-password").type === "password";
+    $("account-new-password").type = visible ? "text" : "password";
+    $("account-confirm-password").type = visible ? "text" : "password";
+    $("toggle-account-passwords").textContent = visible ? "Hide" : "Show";
+    $("toggle-account-passwords").setAttribute("aria-pressed", String(visible));
+  });
+
+  $("account-password-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const generation = viewGeneration;
+    const errEl = $("account-password-error");
+    const statusEl = $("account-password-status");
+    errEl.hidden = true;
+    statusEl.hidden = true;
+    const current_password = $("account-current-password").value;
+    const new_password = $("account-new-password").value;
+    const confirm_password = $("account-confirm-password").value;
+    if (new_password !== confirm_password) {
+      errEl.textContent = "New password and confirmation do not match.";
+      errEl.hidden = false;
+      return;
+    }
+    $("save-account-password").disabled = true;
+    try {
+      const result = await api("/account/password", {
+        method: "PATCH",
+        body: JSON.stringify({ current_password, new_password }),
+      });
+      if (generation !== viewGeneration || !currentUser) return;
+      $("account-password-form").reset();
+      statusEl.textContent = result?.message || "Password updated successfully.";
+      statusEl.hidden = false;
+    } catch (error) {
+      if (generation === viewGeneration) {
+        errEl.textContent = error.message;
+        errEl.hidden = false;
+      }
+    } finally {
+      $("save-account-password").disabled = false;
+    }
+  });
+
+  $("help-search").addEventListener("input", () => {
+    filterHelpCards($("help-search").value);
+  });
+  $("help-search-clear").addEventListener("click", () => {
+    $("help-search").value = "";
+    filterHelpCards("");
+    $("help-search").focus();
   });
 
   populateAddressDatalists();
@@ -2104,9 +2746,30 @@
 
   applyTheme(loadSavedTheme());
 
-  $("jobs-nav").addEventListener("click", () => loadPage("jobs"));
-  $("customers-nav").addEventListener("click", () => loadPage("customers"));
-  $("employees-nav").addEventListener("click", () => loadPage("employees"));
+  $("dashboard-nav").addEventListener("click", () => {
+    returnToJobAfterCustomer = false;
+    loadPage("dashboard");
+  });
+  $("jobs-nav").addEventListener("click", () => {
+    returnToJobAfterCustomer = false;
+    loadPage("jobs");
+  });
+  $("customers-nav").addEventListener("click", () => {
+    returnToJobAfterCustomer = false;
+    loadPage("customers");
+  });
+  $("employees-nav").addEventListener("click", () => {
+    returnToJobAfterCustomer = false;
+    loadPage("employees");
+  });
+  $("account-nav").addEventListener("click", () => {
+    returnToJobAfterCustomer = false;
+    loadPage("account");
+  });
+  $("help-nav").addEventListener("click", () => {
+    returnToJobAfterCustomer = false;
+    loadPage("help");
+  });
   api("/auth/me")
     .then((result) => showWorkspace(result.user))
     .catch(() => showLogin());

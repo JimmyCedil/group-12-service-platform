@@ -5,6 +5,7 @@ import type { Kysely } from "kysely";
 import type { Database } from "./db/types.js";
 import { createPersistentCustomersRouter } from "./routes/persistentCustomers.js";
 import { createAuthorizedJobsRouter } from "./routes/authorizedJobs.js";
+import { createAccountRouter } from "./routes/account.js";
 import {
   createAdministratorRouter,
   createEmployeeRouter,
@@ -38,10 +39,11 @@ export function createApp(db: Kysely<Database>): Express {
   app.use(sameOrigin);
   app.use("/auth", createAuthRouter(db));
   const signedIn = authentication(db);
-  app.use(["/employees", "/administrators"], (_req, res, next) => {
+  app.use(["/employees", "/administrators", "/account"], (_req, res, next) => {
     res.set("Cache-Control", "no-store");
     next();
   });
+  app.use("/account", signedIn, createAccountRouter(db));
   app.use(
     "/employees",
     signedIn,

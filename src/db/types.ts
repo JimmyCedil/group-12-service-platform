@@ -42,6 +42,9 @@ export interface UserTable {
   email: string;
   password_hash: string;
   role: "owner" | "administrator" | "technician";
+  first_name: Generated<string>;
+  last_name: Generated<string>;
+  phone: Generated<string>;
   created_at: DefaultTimestamp;
 }
 

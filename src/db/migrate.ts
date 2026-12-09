@@ -12,6 +12,7 @@ import * as jobInstructions from "./migrations/003_job_instructions.js";
 import * as administratorRole from "./migrations/005_administrator_role.js";
 
 import * as workspaces from "./migrations/004_workspaces.js";
+import * as userProfile from "./migrations/006_user_profile.js";
 
 const migrationProvider: MigrationProvider = {
   getMigrations: async () => ({
@@ -20,6 +21,7 @@ const migrationProvider: MigrationProvider = {
     "003_job_instructions": jobInstructions,
     "004_workspaces": workspaces,
     "005_administrator_role": administratorRole,
+    "006_user_profile": userProfile,
   }),
 };
 
