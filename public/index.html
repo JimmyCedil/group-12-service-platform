@@ -188,14 +188,20 @@
                 </div>
                 <div><label for="job-title">Job title</label><input id="job-title" name="title" type="text" required /></div>
                 <div><label for="job-description">Service description</label><textarea id="job-description" name="description" required></textarea></div>
-                <div><label for="job-date">Date</label><input id="job-date" name="date" type="date" required /></div>
                 <div>
-                  <label for="job-hour">Time</label>
+                  <div class="field-header">
+                    <label for="job-date">Date (optional)</label>
+                    <button id="clear-job-schedule" class="text-button" type="button">Clear schedule</button>
+                  </div>
+                  <input id="job-date" name="date" type="date" />
+                </div>
+                <div>
+                  <label for="job-hour">Time (optional)</label>
                   <div class="time-picker">
-                    <select id="job-hour" name="hour" aria-label="Hour" required></select>
+                    <select id="job-hour" name="hour" aria-label="Hour"></select>
                     <span class="time-sep" aria-hidden="true">:</span>
-                    <select id="job-minute" name="minute" aria-label="Minute" required></select>
-                    <select id="job-ampm" name="ampm" aria-label="AM or PM" required>
+                    <select id="job-minute" name="minute" aria-label="Minute"></select>
+                    <select id="job-ampm" name="ampm" aria-label="AM or PM">
                       <option value="AM">AM</option>
                       <option value="PM">PM</option>
                     </select>

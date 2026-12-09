@@ -333,7 +333,7 @@ describe("authorized jobs", () => {
       .expect(400);
   });
   it("rejects missing fields, invalid dates and invalid instructions without saving", async () => {
-    for (const field of ["customer_id", "service_id", "title", "description", "scheduled_at", "service_street", "service_city", "service_state", "service_zip_code"]) {
+    for (const field of ["customer_id", "service_id", "title", "description", "service_street", "service_city", "service_state", "service_zip_code"]) {
       const data: Record<string, unknown> = { ...jobs.data };
       delete data[field];
       await f.owner.post("/jobs").send(data).expect(400);
@@ -343,6 +343,35 @@ describe("authorized jobs", () => {
     }
     await f.owner.post("/jobs").send({ ...jobs.data, instructions: 42 }).expect(400);
     expect((await f.owner.get("/jobs")).body).toHaveLength(2);
+  });
+
+  it("creates unscheduled jobs when date and time are omitted and transitions status when scheduled or cleared", async () => {
+    const { scheduled_at: _scheduledAt, ...unscheduledPayload } = jobs.data;
+    void _scheduledAt;
+    const created = await f.owner.post("/jobs").send(unscheduledPayload).expect(201);
+    expect(created.body.status).toBe("requested");
+    expect(created.body.scheduled_at).toBeNull();
+
+    const createdNull = await f.owner
+      .post("/jobs")
+      .send({ ...unscheduledPayload, scheduled_at: null })
+      .expect(201);
+    expect(createdNull.body.status).toBe("requested");
+    expect(createdNull.body.scheduled_at).toBeNull();
+
+    const scheduled = await f.owner
+      .patch(`/jobs/${created.body.job_id}`)
+      .send({ scheduled_at: "2026-12-20T10:00:00-05:00" })
+      .expect(200);
+    expect(scheduled.body.status).toBe("scheduled");
+    expect(scheduled.body.scheduled_at).toBe("2026-12-20T15:00:00.000Z");
+
+    const cleared = await f.owner
+      .put(`/jobs/${created.body.job_id}`)
+      .send({ ...unscheduledPayload, scheduled_at: null })
+      .expect(200);
+    expect(cleared.body.status).toBe("requested");
+    expect(cleared.body.scheduled_at).toBeNull();
   });
   it("lists active services only for owners and rejects inactive service creation", async () => {
     await f.db.updateTable("service").set({ is_active: false }).where("service_id", "=", jobs.data.service_id).execute();

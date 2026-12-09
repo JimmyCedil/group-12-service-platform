@@ -32,7 +32,7 @@ type ParsedJobPayload = {
   service_city: string;
   service_state: string;
   service_zip_code: string;
-  scheduled_at: Date;
+  scheduled_at: Date | null;
   instructions: string;
 };
 
@@ -74,9 +74,13 @@ function parseJobPayload(
   if (Object.values(address).some((value) => !(value as string).trim())) {
     return { ok: false, error: "A complete service address is required" };
   }
-  // Require an explicit offset so browser and server time zones cannot shift a job.
-  const scheduledAt = parseScheduledAt(body.scheduled_at);
-  if (!scheduledAt) {
+  // Require an explicit offset when scheduled so browser and server time zones cannot shift a job.
+  const hasSchedule =
+    body.scheduled_at !== undefined &&
+    body.scheduled_at !== null &&
+    body.scheduled_at !== "";
+  const scheduledAt = hasSchedule ? parseScheduledAt(body.scheduled_at) : null;
+  if (hasSchedule && !scheduledAt) {
     return {
       ok: false,
       error: "A valid date and time with a time zone are required",
@@ -186,7 +190,7 @@ export function createAuthorizedJobsRouter(db: Kysely<Database>): Router {
     return Boolean(foundCustomer && foundService);
   }
 
-  // Owners schedule jobs; the server controls their initial status.
+  // Owners create jobs; initial status is scheduled if a time is provided, otherwise requested (unscheduled).
   router.post("/", ownerOnly, async (req, res) => {
     const parsed = parseJobPayload(req.body);
     if (!parsed.ok) {
@@ -203,19 +207,19 @@ export function createAuthorizedJobsRouter(db: Kysely<Database>): Router {
       .values({
         ...values,
         workspace_id: res.locals.user.workspace_id,
-        status: "scheduled",
+        status: values.scheduled_at ? "scheduled" : "requested",
       })
       .returningAll()
       .executeTakeFirstOrThrow();
     return res.status(201).json(job);
   });
 
-  // Owners can edit full job details without altering status or assignments.
+  // Owners can edit full job details without altering active/completed progress or assignments.
   router.put("/:id", ownerOnly, async (req, res) => {
     const jobId = Number(req.params.id);
     const existing = await db
       .selectFrom("job")
-      .select(["job_id", "service_id"])
+      .select(["job_id", "service_id", "status"])
       .where("job_id", "=", jobId)
       .where("workspace_id", "=", res.locals.user.workspace_id)
       .executeTakeFirst();
@@ -239,9 +243,15 @@ export function createAuthorizedJobsRouter(db: Kysely<Database>): Router {
         .status(400)
         .json({ error: "Choose an existing customer and active service" });
     }
+    let nextStatus = existing.status;
+    if (existing.status === "requested" && values.scheduled_at !== null) {
+      nextStatus = "scheduled";
+    } else if (existing.status === "scheduled" && values.scheduled_at === null) {
+      nextStatus = "requested";
+    }
     const updated = await db
       .updateTable("job")
-      .set(values)
+      .set({ ...values, status: nextStatus })
       .where("job_id", "=", jobId)
       .where("workspace_id", "=", res.locals.user.workspace_id)
       .returningAll()
@@ -291,14 +301,25 @@ export function createAuthorizedJobsRouter(db: Kysely<Database>): Router {
     ) {
       if (res.locals.user.role !== "owner")
         return res.status(403).json({ error: "Only owners may reschedule jobs" });
-      const scheduledAt = parseScheduledAt(body.scheduled_at);
-      if (!scheduledAt)
+      const clearingSchedule = body.scheduled_at === null || body.scheduled_at === "";
+      const scheduledAt = clearingSchedule ? null : parseScheduledAt(body.scheduled_at);
+      if (!clearingSchedule && !scheduledAt)
         return res.status(400).json({
           error: "A valid date and time with a time zone are required",
         });
+      const existing = await visibleJobs(res.locals.user)
+        .where("job.job_id", "=", Number(req.params.id))
+        .executeTakeFirst();
+      if (!existing) return res.status(404).json({ error: "Job not found" });
+      let nextStatus = existing.status;
+      if (existing.status === "requested" && scheduledAt !== null) {
+        nextStatus = "scheduled";
+      } else if (existing.status === "scheduled" && scheduledAt === null) {
+        nextStatus = "requested";
+      }
       const job = await db
         .updateTable("job")
-        .set({ scheduled_at: scheduledAt })
+        .set({ scheduled_at: scheduledAt, status: nextStatus })
         .where(
           "job_id",
           "in",

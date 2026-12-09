@@ -101,8 +101,15 @@
     return `(${digits.slice(0, 3)}) ${digits.slice(3, 6)}-${digits.slice(6, 10)} ${digits.slice(10)}`;
   }
 
-  function populateTimeSelects(hourSelect, minuteSelect, ampmSelect, currentDate = null) {
+  function populateTimeSelects(
+    hourSelect,
+    minuteSelect,
+    ampmSelect,
+    currentDate = null,
+    allowEmpty = false,
+  ) {
     hourSelect.replaceChildren();
+    if (allowEmpty) hourSelect.add(new Option("--", ""));
     for (let h = 1; h <= 12; h++) {
       hourSelect.add(new Option(String(h), String(h)));
     }
@@ -118,6 +125,7 @@
       }
     }
     minuteSelect.replaceChildren();
+    if (allowEmpty) minuteSelect.add(new Option("--", ""));
     baseMinutes.forEach((m) => minuteSelect.add(new Option(m, m)));
     if (!ampmSelect.options.length) {
       ampmSelect.add(new Option("AM", "AM"));
@@ -131,6 +139,10 @@
       hourSelect.value = String(h12);
       minuteSelect.value = String(currentDate.getMinutes()).padStart(2, "0");
       ampmSelect.value = ampm;
+    } else if (allowEmpty) {
+      hourSelect.value = "";
+      minuteSelect.value = "";
+      ampmSelect.value = "AM";
     } else {
       hourSelect.value = "9";
       minuteSelect.value = "00";
@@ -762,7 +774,7 @@
   function createJobActionButtons(record, targetPage) {
     const buttons = node("div", undefined, "job-actions");
     const nextActions =
-      record.status === "scheduled"
+      record.status === "scheduled" || record.status === "requested"
         ? [{ value: "in_progress", label: "Start" }]
         : record.status === "in_progress"
           ? [{ value: "completed", label: "Complete" }]
@@ -1457,7 +1469,10 @@
     const isOwner = currentUser?.role === "owner";
     const detailToken = ++jobDetailGeneration;
 
-    const heading = node("h2", saved ? "Job scheduled" : job.title);
+    const heading = node(
+      "h2",
+      saved ? (job.scheduled_at ? "Job scheduled" : "Job created") : job.title,
+    );
 
     const meta = document.createElement("div");
     meta.className = "job-meta";
@@ -1510,7 +1525,7 @@
     detailConfirmBox.hidden = true;
 
     const nextActions =
-      job.status === "scheduled"
+      job.status === "scheduled" || job.status === "requested"
         ? [{ value: "in_progress", label: "Start job" }]
         : job.status === "in_progress"
           ? [{ value: "completed", label: "Mark complete" }]
@@ -1566,7 +1581,11 @@
       editButton.addEventListener("click", () => openJobEditor({ mode: "edit", job }));
       actionRow.append(editButton);
 
-      const rescheduleButton = node("button", "Reschedule job", "secondary");
+      const rescheduleButton = node(
+        "button",
+        job.scheduled_at ? "Reschedule job" : "Schedule job",
+        "secondary",
+      );
       rescheduleButton.type = "button";
       rescheduleButton.addEventListener("click", () => {
         rescheduleForm.hidden = false;
@@ -1965,6 +1984,17 @@
     }
   }
 
+  function updateJobSaveButtonLabel() {
+    if (editingJobId) {
+      $("save-job").textContent = "Save changes";
+      return;
+    }
+    const hasDate = Boolean($("job-date").value.trim());
+    $("save-job").textContent = hasDate
+      ? "Save scheduled job"
+      : "Save unscheduled job";
+  }
+
   async function openJobEditor({ mode = "create", job = null, draft = null, preselectCustomerId = null } = {}) {
     const generation = viewGeneration;
     $("new-job").disabled = true;
@@ -1997,8 +2027,7 @@
 
       editingJobId = mode === "edit" && job ? job.job_id : null;
       $("job-form").reset();
-      $("job-form-title").textContent = editingJobId ? "Edit job" : "Schedule a job";
-      $("save-job").textContent = editingJobId ? "Save changes" : "Save scheduled job";
+      $("job-form-title").textContent = editingJobId ? "Edit job" : "Create a job";
       $("delete-job").hidden = !editingJobId;
 
       const custSelect = $("job-customer");
@@ -2015,9 +2044,10 @@
         const scheduledAt = job.scheduled_at ? new Date(job.scheduled_at) : null;
         if (scheduledAt && Number.isFinite(scheduledAt.getTime())) {
           $("job-date").value = formatDateInput(scheduledAt);
-          populateTimeSelects($("job-hour"), $("job-minute"), $("job-ampm"), scheduledAt);
+          populateTimeSelects($("job-hour"), $("job-minute"), $("job-ampm"), scheduledAt, true);
         } else {
-          populateTimeSelects($("job-hour"), $("job-minute"), $("job-ampm"));
+          $("job-date").value = "";
+          populateTimeSelects($("job-hour"), $("job-minute"), $("job-ampm"), null, true);
         }
         $("job-service_street").value = job.service_street || "";
         $("job-service_city").value = job.service_city || "";
@@ -2030,9 +2060,9 @@
         $("job-title").value = draft.title || "";
         $("job-description").value = draft.description || "";
         $("job-date").value = draft.date || "";
-        populateTimeSelects($("job-hour"), $("job-minute"), $("job-ampm"));
-        if (draft.hour) $("job-hour").value = draft.hour;
-        if (draft.minute) $("job-minute").value = draft.minute;
+        populateTimeSelects($("job-hour"), $("job-minute"), $("job-ampm"), null, true);
+        if (draft.hour !== undefined) $("job-hour").value = draft.hour;
+        if (draft.minute !== undefined) $("job-minute").value = draft.minute;
         if (draft.ampm) $("job-ampm").value = draft.ampm;
         $("job-service_street").value = draft.service_street || "";
         $("job-service_city").value = draft.service_city || "";
@@ -2041,7 +2071,7 @@
         $("job-instructions").value = draft.instructions || "";
       } else {
         renderServiceOptions();
-        populateTimeSelects($("job-hour"), $("job-minute"), $("job-ampm"));
+        populateTimeSelects($("job-hour"), $("job-minute"), $("job-ampm"), null, true);
         if (preselectCustomerId) {
           custSelect.value = String(preselectCustomerId);
           const selectedCust = customers.find((c) => c.customer_id === preselectCustomerId);
@@ -2054,12 +2084,13 @@
         }
       }
 
+      updateJobSaveButtonLabel();
       renderJobAssignCheckboxes(assignedIds);
       refreshJobMapPreview();
       hideInlineConfirm($("job-form-confirm"));
       setJobError("");
       $("schedule-zone").textContent =
-        "Date and time use your time zone: " +
+        "Leave date and time blank for an unscheduled job. Scheduled times use your time zone: " +
         Intl.DateTimeFormat().resolvedOptions().timeZone;
       $("job-draft-banner").hidden = true;
       $("job-details").hidden = true;
@@ -2133,6 +2164,23 @@
   );
   ["cust-street", "cust-city", "cust-state", "cust-zip"].forEach((id) => {
     $(id).addEventListener("input", refreshCustomerMapPreview);
+  });
+
+  $("job-date").addEventListener("change", () => {
+    if ($("job-date").value && (!$("job-hour").value || !$("job-minute").value)) {
+      if (!$("job-hour").value) $("job-hour").value = "9";
+      if (!$("job-minute").value) $("job-minute").value = "00";
+    }
+    updateJobSaveButtonLabel();
+  });
+
+  $("clear-job-schedule").addEventListener("click", () => {
+    $("job-date").value = "";
+    $("job-hour").value = "";
+    $("job-minute").value = "";
+    $("job-ampm").value = "AM";
+    updateJobSaveButtonLabel();
+    saveJobDraftFromForm();
   });
 
   $("job-form").addEventListener("input", () => {
@@ -2251,14 +2299,14 @@
       instructions: (raw.instructions || "").trim(),
     };
     const dateVal = (raw.date || "").trim();
+    const hourVal = $("job-hour").value;
+    const minVal = $("job-minute").value;
     const timeVal = readTime24($("job-hour"), $("job-minute"), $("job-ampm"));
     if (
       !data.customer_id ||
       !data.service_id ||
       !data.title ||
       !data.description ||
-      !dateVal ||
-      !timeVal ||
       !data.service_street ||
       !data.service_city ||
       !data.service_state ||
@@ -2267,12 +2315,25 @@
       setJobError("Fill out all required fields.");
       return;
     }
-    const scheduled = localSchedule(dateVal, timeVal);
-    if (!scheduled) {
-      setJobError("Choose a valid local date and time.");
+    if (dateVal) {
+      if (!timeVal) {
+        setJobError("Choose both a valid date and time, or click Clear schedule.");
+        return;
+      }
+      const scheduled = localSchedule(dateVal, timeVal);
+      if (!scheduled) {
+        setJobError("Choose a valid local date and time.");
+        return;
+      }
+      data.scheduled_at = scheduled.toISOString();
+    } else if (hourVal || minVal) {
+      setJobError(
+        "Choose a date for the selected time, or click Clear schedule for an unscheduled job.",
+      );
       return;
+    } else {
+      data.scheduled_at = null;
     }
-    data.scheduled_at = scheduled.toISOString();
 
     const selectedTechIds = Array.from(
       $("job-assign-list").querySelectorAll("input[type='checkbox']:checked"),
